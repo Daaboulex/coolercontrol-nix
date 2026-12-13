@@ -25,17 +25,17 @@
       # Upstream version, source, and per-language dependency hashes.
       # The standard's package-update workflow bumps these on each new GitLab tag
       # (.github/update.json names them: hash, npmDepsHash, cargoHash).
-      version = "5.1.2";
+      version = "5.2.0";
       mkSrc =
         p:
         p.fetchFromGitLab {
           owner = "coolercontrol";
           repo = "coolercontrol";
           rev = version;
-          hash = "sha256-Av0By/DxdBh0n0Og9fho3X8yizpSu2Joe39iM2GyxPg=";
+          hash = "sha256-EZR/1u58oERjbht8wSRgV31cK83ocWDixV2EC/5r/9s=";
         };
-      npmDepsHash = "sha256-9zwQjaXwuzYVzTaBbIyjs/N074byZlRNntxJC0mpziw=";
-      cargoHash = "sha256-2RJ1ZDQJ+j0sUhGaqEisiA3H3wEiz9l4CEYxzO6ktLg=";
+      npmDepsHash = "sha256-r/n/qwQPxFfPRsNtm0Ja5dR/m5foi/JkEyWIwyzoa4c=";
+      cargoHash = "sha256-f1gqyrpHkl26XUm8A0+rawggbGc0CtXEwg9XkJpftDs=";
     in
     flake-parts.lib.mkFlake { inherit inputs; } {
       systems = [
