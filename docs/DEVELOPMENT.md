@@ -42,6 +42,9 @@ The packages, the overlay, both modules and the checks are wired together in
 - `export-config-is-valid-nix` imports the committed fixture of
   `coolerctl export-config`, so output a user cannot paste back fails the
   build. The CLI's own test suite fails if the generator and the fixture drift.
+- A generated fixture that holds Nix text gets an extension the formatter never
+  matches, as `coolerctl/export-config.golden`: `import` still reads it, and
+  `nix fmt` would rewrite it and fail the drift test.
 - `amdgpu-library-resolves` fails when nothing in the daemon's RUNPATH provides
   `libdrm_amdgpu.so.1`.
 - `gpu-stress-libraries-resolve` does the same for `libvulkan.so.1` and

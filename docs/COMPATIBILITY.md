@@ -17,6 +17,11 @@ CoolerControl detects and controls devices through:
 - libdrm: AMD GPU temperature and fan control
 - NVML: NVIDIA GPU monitoring, loaded through `addDriverRunpath`
 
+An NVIDIA device's UID hashes its name and index, so it shifts with the number
+of GPUs the daemon sees: a profile bound to it breaks when a card leaves the
+host. Other devices hash their type and hardware id, i2c sensors their adapter
+and address since 5.1.0.
+
 ## Kernel modules for motherboard fan control
 
 Motherboard fan headers require the appropriate Super I/O kernel module.
