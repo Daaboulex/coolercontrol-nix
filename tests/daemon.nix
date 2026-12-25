@@ -52,6 +52,7 @@ runCommand "declared-state-reaches-the-fan"
       sleep 0.5
     done
     coolerctl auth login --password coolAdmin || fail "the daemon takes no login"
+    grep -q 'stress-ng found at' daemon.log || fail "the daemon finds no stress-ng for its stress tests"
     coolerctl --json devices list | jq -e --arg uid "$board" 'any(.devices[]; .uid == $uid)' >/dev/null ||
       fail "the daemon gives the test's fan controller another uid than tests/declared.nix names"
 

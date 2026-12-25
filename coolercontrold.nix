@@ -7,10 +7,11 @@
   addDriverRunpath,
   python3Packages,
   liquidctl,
-  protobuf,
+  installShellFiles,
   kmod,
+  stress-ng,
+  which,
   hwdata,
-  nodejs,
   coolercontrol-ui-data,
   version,
   src,
@@ -26,15 +27,15 @@ rustPlatform.buildRustPackage {
 
   env.HWDATA_PKGDATADIR = "${hwdata}/share/hwdata";
 
-  buildInputs = [
-    libdrm
-    nodejs
+  nativeBuildInputs = [
+    addDriverRunpath
+    installShellFiles
+    python3Packages.wrapPython
   ];
 
-  nativeBuildInputs = [
-    protobuf
-    addDriverRunpath
-    python3Packages.wrapPython
+  nativeCheckInputs = [
+    liquidctl
+    python3Packages.python
   ];
 
   pythonPath = [ liquidctl ];
@@ -44,7 +45,12 @@ rustPlatform.buildRustPackage {
     cp -R ${coolercontrol-ui-data}/* resources/app/
   '';
 
+  postCheck = ''
+    XDG_RUNTIME_DIR=$TMPDIR make test-liqctld LIQCTLD_TESTS_REQUIRED=1
+  '';
+
   postInstall = ''
+    installManPage man/coolercontrold.8
     install -Dm444 "${src}/packaging/systemd/coolercontrold.service" -t "$out/lib/systemd/system"
     substituteInPlace "$out/lib/systemd/system/coolercontrold.service" \
       --replace-fail '/usr/bin' "$out/bin" \
@@ -73,7 +79,8 @@ rustPlatform.buildRustPackage {
       --prefix PATH : ${
         lib.makeBinPath [
           kmod
-          nodejs
+          stress-ng
+          which
         ]
       }:$program_PATH \
       --prefix PYTHONPATH : $program_PYTHONPATH
