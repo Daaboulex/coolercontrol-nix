@@ -53,9 +53,9 @@
         }
       ];
 
-      # The overlay nests every output under `pkgs.coolercontrol.*` so it slots
-      # into nixpkgs' own `programs.coolercontrol` module (which reads that path).
+      # why: nixpkgs' module read `pkgs.coolercontrol` until its 5.2.1 and reads the top level since
       flake.overlays.default = final: _prev: {
+        inherit (final.coolercontrol) coolercontrold coolercontrol-gui;
         coolercontrol =
           let
             src = mkSrc final;
@@ -176,8 +176,40 @@
             inherit system;
             overlays = [ self.overlays.default ];
             module = ./module.nix;
-            config.programs.coolercontrol.enable = true;
+            config.programs.coolercontrol = {
+              enable = true;
+              plugins.enable = true;
+              configFile = ./tests/config.toml;
+            };
           };
+          checks.nixpkgs-module-takes-these-packages =
+            let
+              inherit (inputs.nixpkgs) lib;
+              machine = lib.nixosSystem {
+                modules = [
+                  {
+                    nixpkgs.hostPlatform = system;
+                    nixpkgs.overlays = [ self.overlays.default ];
+                    programs.coolercontrol.enable = true;
+                    system.stateVersion = lib.trivial.release;
+                  }
+                ];
+              };
+              ours = machine.pkgs.coolercontrol;
+              has = list: package: lib.any (p: p.outPath == package.outPath) list;
+            in
+            pkgs.runCommand "nixpkgs-module-takes-these-packages"
+              {
+                daemon = has machine.config.systemd.packages ours.coolercontrold;
+                gui = has machine.config.environment.systemPackages ours.coolercontrol-gui;
+              }
+              ''
+                if [ "$daemon$gui" != 11 ]; then
+                  echo "::error::nixpkgs' programs.coolercontrol module does not take its packages from this overlay"
+                  exit 1
+                fi
+                touch "$out"
+              '';
           # The HM module only shells out to curl at runtime — no overlay needed.
           checks.module-eval-hm = inputs.std.lib.homeModuleCheck {
             inherit (inputs) nixpkgs home-manager;

@@ -49,8 +49,10 @@ The packages, the overlay, both modules and the checks are wired together in
   `libdrm_amdgpu.so.1`.
 - `gpu-stress-libraries-resolve` does the same for `libvulkan.so.1` and
   `libEGL.so.1`.
-- `module-eval-nixos` evaluates the NixOS module with the overlay and
-  `programs.coolercontrol.enable = true`.
+- `nixpkgs-module-takes-these-packages` evaluates nixpkgs' own module with the
+  overlay and fails when it installs another CoolerControl.
+- `module-eval-nixos` evaluates the NixOS module with the overlay and its
+  options set.
 - `module-eval-hm` evaluates the Home Manager module with
   `programs.coolercontrol.enable = true`. It needs no overlay.
 

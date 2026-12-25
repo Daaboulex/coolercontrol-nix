@@ -449,8 +449,26 @@ A config.toml copied into the daemon's configuration directory once, on a machin
 
 Type: `null or absolute path`. Default: `null`.
 
-### `programs.coolercontrol.guiPackage`
+### `programs.coolercontrol.gui.enable`
+
+Whether to install the desktop app.
+
+Type: `boolean`. Default: `true`.
+
+### `programs.coolercontrol.gui.package`
 
 The CoolerControl GUI package to use.
 
 Type: `package`. Default: `pkgs.coolercontrol.coolercontrol-gui`.
+
+### `programs.coolercontrol.guiPackage`
+
+Alias of {option}`programs.coolercontrol.gui.package`.
+
+Type: `package`.
+
+### `programs.coolercontrol.plugins.enable`
+
+Whether to enable the `cc-plugin-user` system user and group that unprivileged CoolerControl plugins run as.
+
+Type: `boolean`. Default: `false`.

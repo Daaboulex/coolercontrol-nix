@@ -3,18 +3,19 @@
 [CoolerControl](https://gitlab.com/coolercontrol/coolercontrol) monitors and
 controls your cooling devices (fans, pumps, AIOs) with a web UI and a desktop
 app. This flake builds it from source for NixOS: the Rust daemon, the Vue web
-UI and the Qt6 desktop app. It is for anyone who wants up-to-date CoolerControl
-packages on NixOS, with fan curves declared in Home Manager if you like.
+UI and the Qt6 desktop app.
 
-The flake targets `x86_64-linux` and `aarch64-linux`. The desktop app's fix for
-Qt WebEngine 6.140 was measured on an Apple M1 Max and a Ryzen 9 9950X3D. Which
-coolers and boards work is not recorded here.
+nixpkgs packages CoolerControl too. This flake takes a new release within a day
+of its tag, and adds a command line client and a Home Manager module that
+declares fan curves. It targets `x86_64-linux` and `aarch64-linux`. Which coolers
+and boards work is not recorded here.
 
 ## What you get
 
-- `overlays.default` puts the packages under `pkgs.coolercontrol`, where the
-  `programs.coolercontrol` module that nixpkgs ships reads them.
-- `nixosModules.default` replaces the nixpkgs module and adds a few options.
+- `overlays.default` puts the packages where the `programs.coolercontrol`
+  module that nixpkgs ships reads them.
+- `nixosModules.default` replaces the nixpkgs module, holds all of its options
+  and adds a few.
 - `homeModules.default` applies declared fan curves and settings at login.
 - `coolerctl` is a command line tool for the daemon's REST API.
 

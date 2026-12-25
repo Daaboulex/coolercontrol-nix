@@ -16,27 +16,32 @@ systemd integration and full hardware access.
 | `coolerctl` | Python | CLI wrapping the daemon's REST API |
 
 All four are flake packages, and the overlay puts all four under
-`pkgs.coolercontrol`. `packages.default` is the daemon. The daemon embeds the
+`pkgs.coolercontrol`, the daemon and the desktop app also at the top level.
+`packages.default` is the daemon. The daemon embeds the
 built web UI, so it takes `coolercontrol-ui-data` as a build input.
 
 ## Two NixOS module paths
 
-nixpkgs ships a `programs.coolercontrol` module that reads its packages from
-`pkgs.coolercontrol`. The overlay nests every package under that path so it
-slots into that module. Using the nixpkgs module with this flake's overlay is
-the recommended path.
+nixpkgs ships a `programs.coolercontrol` module. It read its packages from
+`pkgs.coolercontrol` until its version 5.2.1 and reads `pkgs.coolercontrold` and
+`pkgs.coolercontrol-gui` since. The overlay holds both names, and the check
+`nixpkgs-module-takes-these-packages` fails when nixpkgs moves them again. Using
+the nixpkgs module with this flake's overlay is the recommended path.
 
 This flake's own module, [`module.nix`](../module.nix), declares the same
-option path. It is a drop-in replacement with extra options, so it disables the
+option path. It holds every option of the nixpkgs module and more, so it disables the
 nixpkgs module (`disabledModules = [ "programs/coolercontrol.nix" ]`) to avoid
 a duplicate declaration. Its default `coolerctl` package exists only in the
 overlay, so the overlay stays in place on this path too.
 
 What this module does beyond enabling the daemon:
 
-- It installs the desktop app, and `coolerctl` unless `cli.enable` is off.
+- It installs the desktop app unless `gui.enable` is off, and `coolerctl`
+  unless `cli.enable` is off.
 - It makes `/var/lib/coolercontrol` the unit's `StateDirectory`.
 - It puts `which` and `stress-ng` on the daemon's path.
+- It has the daemon write plugin units to `/run/systemd/system`, since
+  `/etc/systemd/system` is read-only on NixOS.
 - It can seed a `config.toml` once, through `configFile`.
 
 ## Configuration directory
@@ -97,5 +102,5 @@ through the Python path of its wrapper.
 
 - [Guy Boldon (codifryed)](https://gitlab.com/codifryed), CoolerControl
   developer
-- [NixOS/nixpkgs coolercontrol package](https://github.com/NixOS/nixpkgs/tree/master/pkgs/applications/system/coolercontrol),
+- [NixOS/nixpkgs coolercontrold package](https://github.com/NixOS/nixpkgs/tree/master/pkgs/by-name/co/coolercontrold),
   reference packaging
