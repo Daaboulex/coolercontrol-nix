@@ -1,6 +1,7 @@
 """Fan curve function management."""
 
 import json
+import uuid
 
 import click
 
@@ -21,10 +22,7 @@ def functions_list(ctx):
     if ctx.obj["json"]:
         fmt_json(data)
         return
-    items = (
-        data if isinstance(data, list) else data.get("functions", []) if data else []
-    )
-    for f in items:
+    for f in data["functions"]:
         uid = f.get("uid", "?")
         name = f.get("name", uid)
         f_type = f.get("f_type", "")
@@ -45,8 +43,9 @@ def functions_list(ctx):
     "--type",
     "-t",
     "f_type",
+    type=click.Choice(["Identity", "Standard"]),
     default="Identity",
-    help="Function type: Identity, Standard, ExponentialMovingAvg",
+    help="Function type. Only Standard takes a response delay and a deviance",
 )
 @click.option("--duty-min", type=int, default=2, help="Minimum duty step size")
 @click.option("--duty-max", type=int, default=5, help="Maximum duty step size")
@@ -64,6 +63,7 @@ def functions_create(
 ):
     """Create a new function."""
     payload = {
+        "uid": str(uuid.uuid4()),
         "name": name,
         "f_type": f_type,
         "duty_minimum": duty_min,
@@ -107,8 +107,7 @@ def functions_update(
         api("PUT", "/functions", ctx.obj["base"], json=payload)
         click.echo(f"Updated function from {json_file}")
         return
-    all_funcs = api("GET", "/functions", ctx.obj["base"])
-    items = all_funcs if isinstance(all_funcs, list) else all_funcs.get("functions", [])
+    items = api("GET", "/functions", ctx.obj["base"])["functions"]
     current = next((fn for fn in items if fn.get("uid") == function_uid), None)
     if not current:
         raise ApiError(f"Function {function_uid} not found")
@@ -139,8 +138,7 @@ def functions_delete(ctx, function_uid: str, yes: bool):
 @click.pass_context
 def functions_order(ctx, uids: tuple):
     """Set function display order. Pass UIDs in desired order."""
-    all_funcs = api("GET", "/functions", ctx.obj["base"])
-    items = all_funcs if isinstance(all_funcs, list) else all_funcs.get("functions", [])
+    items = api("GET", "/functions", ctx.obj["base"])["functions"]
     ordered = []
     for uid in uids:
         found = next((fn for fn in items if fn.get("uid") == uid), None)

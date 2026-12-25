@@ -5,6 +5,7 @@ import json
 import click
 
 from .api import api
+from .auth import needs_password
 from .output import fmt_json
 
 
@@ -32,11 +33,6 @@ def settings_show(ctx):
     "--poll-rate", type=float, help="Sensor polling interval (0.5-5.0 seconds)"
 )
 @click.option(
-    "--handle-dynamic-temps/--no-handle-dynamic-temps",
-    default=None,
-    help="Handle hotplug temperature sources",
-)
-@click.option(
     "--liquidctl-integration/--no-liquidctl-integration",
     default=None,
     help="Enable liquidctl for AIO coolers",
@@ -53,7 +49,6 @@ def settings_update(
     startup_delay: int | None,
     apply_on_boot: bool | None,
     poll_rate: float | None,
-    handle_dynamic_temps: bool | None,
     liquidctl_integration: bool | None,
     json_file: str | None,
 ):
@@ -71,8 +66,6 @@ def settings_update(
         payload["apply_on_boot"] = apply_on_boot
     if poll_rate is not None:
         payload["poll_rate"] = poll_rate
-    if handle_dynamic_temps is not None:
-        payload["handle_dynamic_temps"] = handle_dynamic_temps
     if liquidctl_integration is not None:
         payload["liquidctl_integration"] = liquidctl_integration
     if not payload:
@@ -116,6 +109,7 @@ def settings_ui(ctx):
 @settings.command("update-ui")
 @click.argument("json_file", type=click.Path(exists=True))
 @click.pass_context
+@needs_password
 def settings_update_ui(ctx, json_file: str):
     """Update UI settings from a JSON file."""
     with open(json_file) as f:

@@ -11,7 +11,8 @@ urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
 DEFAULT_BASE = "https://localhost:11987"
 TOKEN_PATH = os.path.expanduser("~/.config/coolerctl/token")
 SESSION = requests.Session()
-SESSION.verify = False  # CoolerControl uses self-signed certs by default
+# why: the daemon serves a certificate it signed itself
+SESSION.verify = False
 
 
 class ApiError(click.ClickException):
@@ -24,6 +25,68 @@ def _load_token() -> str | None:
         with open(TOKEN_PATH) as f:
             return f.read().strip()
     return os.environ.get("COOLERCONTROL_TOKEN")
+
+
+def _reason(response: requests.Response) -> str:
+    try:
+        return response.json()["error"]
+    except (ValueError, KeyError, TypeError):
+        return response.text
+
+
+def send(
+    method: str,
+    path: str,
+    base: str = DEFAULT_BASE,
+    timeout: float | None = 10,
+    **kwargs,
+) -> requests.Response:
+    """Send one request, with the saved token unless the call brings its own credentials."""
+    headers = dict(kwargs.pop("headers", {}))
+    token = _load_token()
+    if token and "Authorization" not in headers:
+        headers["Authorization"] = f"Bearer {token}"
+    try:
+        response = SESSION.request(
+            method, f"{base}{path}", timeout=timeout, headers=headers, **kwargs
+        )
+    except requests.ConnectionError:
+        raise ApiError(
+            f"Cannot connect to coolercontrold at {base}. Is the daemon running?"
+        ) from None
+    if response.status_code not in (200, 204):
+        raise ApiError(f"API error {response.status_code}: {_reason(response)}")
+    return response
+
+
+def api(
+    method: str, path: str, base: str = DEFAULT_BASE, **kwargs
+) -> dict | list | None:
+    """Make an API call to coolercontrold."""
+    try:
+        return send(method, path, base, **kwargs).json()
+    except ValueError:
+        return None
+
+
+def api_raw(method: str, path: str, base: str = DEFAULT_BASE, **kwargs) -> str:
+    """Make an API call returning raw text."""
+    return send(method, path, base, **kwargs).text
+
+
+def send_image(
+    method: str, path: str, image_path: str, base: str = DEFAULT_BASE, **fields
+) -> requests.Response:
+    """Send an image in the form every LCD image route reads."""
+    with open(image_path, "rb") as image:
+        return send(
+            method,
+            path,
+            base,
+            timeout=30,
+            files={"images[]": (os.path.basename(image_path), image)},
+            data={"mode": "image", **fields},
+        )
 
 
 def latest_statuses(
@@ -48,92 +111,3 @@ def device_statuses(base: str = DEFAULT_BASE) -> list[dict]:
     return latest_statuses(
         api("POST", "/status", base, json={}), api("GET", "/devices", base)
     )
-
-
-def api(
-    method: str, path: str, base: str = DEFAULT_BASE, **kwargs
-) -> dict | list | None:
-    """Make an API call to coolercontrold."""
-    url = f"{base}{path}"
-    token = _load_token()
-    headers = kwargs.pop("headers", {})
-    if token and "Authorization" not in headers:
-        headers["Authorization"] = f"Bearer {token}"
-    if headers:
-        kwargs["headers"] = headers
-    try:
-        resp = SESSION.request(method, url, timeout=kwargs.pop("timeout", 10), **kwargs)
-    except requests.ConnectionError:
-        raise ApiError(
-            f"Cannot connect to coolercontrold at {base}. Is the daemon running?"
-        ) from None
-    if resp.status_code == 200:
-        try:
-            return resp.json()
-        except ValueError:
-            return None
-    elif resp.status_code == 204:
-        return None
-    else:
-        detail = ""
-        try:
-            detail = resp.json().get("error", resp.text)
-        except (ValueError, AttributeError):
-            detail = resp.text
-        raise ApiError(f"API error {resp.status_code}: {detail}")
-
-
-def api_upload(
-    method: str, path: str, file_path: str, base: str = DEFAULT_BASE
-) -> dict | None:
-    """Upload a file via multipart form to coolercontrold."""
-    url = f"{base}{path}"
-    token = _load_token()
-    headers = {}
-    if token:
-        headers["Authorization"] = f"Bearer {token}"
-    if not os.path.isfile(file_path):
-        raise ApiError(f"File not found: {file_path}")
-    with open(file_path, "rb") as f:
-        files = {"file": (os.path.basename(file_path), f)}
-        try:
-            resp = SESSION.request(
-                method, url, files=files, headers=headers, timeout=30
-            )
-        except requests.ConnectionError:
-            raise ApiError(
-                f"Cannot connect to coolercontrold at {base}. Is the daemon running?"
-            ) from None
-    if resp.status_code in (200, 204):
-        try:
-            return resp.json()
-        except ValueError:
-            return None
-    else:
-        detail = ""
-        try:
-            detail = resp.json().get("error", resp.text)
-        except (ValueError, AttributeError):
-            detail = resp.text
-        raise ApiError(f"API error {resp.status_code}: {detail}")
-
-
-def api_raw(method: str, path: str, base: str = DEFAULT_BASE, **kwargs) -> str:
-    """Make an API call returning raw text."""
-    url = f"{base}{path}"
-    token = _load_token()
-    headers = kwargs.pop("headers", {})
-    if token and "Authorization" not in headers:
-        headers["Authorization"] = f"Bearer {token}"
-    if headers:
-        kwargs["headers"] = headers
-    try:
-        resp = SESSION.request(method, url, timeout=kwargs.pop("timeout", 10), **kwargs)
-    except requests.ConnectionError:
-        raise ApiError(
-            f"Cannot connect to coolercontrold at {base}. Is the daemon running?"
-        ) from None
-    if resp.status_code in (200, 204):
-        return resp.text
-    else:
-        raise ApiError(f"API error {resp.status_code}: {resp.text}")

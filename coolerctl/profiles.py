@@ -1,6 +1,7 @@
 """Fan curve profile management."""
 
 import json
+import uuid
 
 import click
 
@@ -21,8 +22,7 @@ def profiles_list(ctx):
     if ctx.obj["json"]:
         fmt_json(data)
         return
-    items = data if isinstance(data, list) else data.get("profiles", []) if data else []
-    for p in items:
+    for p in data["profiles"]:
         uid = p.get("uid", "?")
         name = p.get("name", uid)
         p_type = p.get("p_type", "")
@@ -57,8 +57,9 @@ def profiles_list(ctx):
     "--type",
     "-t",
     "p_type",
+    type=click.Choice(["Graph", "Fixed", "Default"]),
     default="Graph",
-    help="Profile type: Graph, Fixed, Mix, Default",
+    help="Profile type. A Graph needs --temp-source and --speed-profile",
 )
 @click.option("--speed-fixed", type=int, help="Fixed speed percentage")
 @click.option(
@@ -67,7 +68,9 @@ def profiles_list(ctx):
     help="Fan curve as temp:duty pairs (e.g. '30:25,50:40,70:70,85:100')",
 )
 @click.option("--temp-source", help="Temperature source as device_uid:channel")
-@click.option("--function", "function_uid", help="Function UID for this profile")
+@click.option(
+    "--function", "function_uid", default="0", help="Function UID for this profile"
+)
 @click.pass_context
 def profiles_create(
     ctx,
@@ -76,10 +79,15 @@ def profiles_create(
     speed_fixed: int | None,
     speed_profile_str: str | None,
     temp_source: str | None,
-    function_uid: str | None,
+    function_uid: str,
 ):
     """Create a new profile."""
-    payload = {"name": name, "p_type": p_type}
+    payload = {
+        "uid": str(uuid.uuid4()),
+        "name": name,
+        "p_type": p_type,
+        "function_uid": function_uid,
+    }
     if speed_fixed is not None:
         payload["speed_fixed"] = speed_fixed
     if speed_profile_str:
@@ -100,8 +108,6 @@ def profiles_create(
     if temp_source:
         parts = temp_source.split(":")
         payload["temp_source"] = {"device_uid": parts[0], "temp_name": parts[1]}
-    if function_uid:
-        payload["function_uid"] = function_uid
     api("POST", "/profiles", ctx.obj["base"], json=payload)
     click.echo(f"Created profile: {name}")
 
@@ -131,12 +137,7 @@ def profiles_update(
         api("PUT", "/profiles", ctx.obj["base"], json=payload)
         click.echo(f"Updated profile from {json_file}")
         return
-    all_profiles = api("GET", "/profiles", ctx.obj["base"])
-    items = (
-        all_profiles
-        if isinstance(all_profiles, list)
-        else all_profiles.get("profiles", [])
-    )
+    items = api("GET", "/profiles", ctx.obj["base"])["profiles"]
     current = next((p for p in items if p.get("uid") == profile_uid), None)
     if not current:
         raise ApiError(f"Profile {profile_uid} not found")
@@ -165,12 +166,7 @@ def profiles_delete(ctx, profile_uid: str, yes: bool):
 @click.pass_context
 def profiles_order(ctx, uids: tuple):
     """Set profile display order. Pass UIDs in desired order."""
-    all_profiles = api("GET", "/profiles", ctx.obj["base"])
-    items = (
-        all_profiles
-        if isinstance(all_profiles, list)
-        else all_profiles.get("profiles", [])
-    )
+    items = api("GET", "/profiles", ctx.obj["base"])["profiles"]
     ordered = []
     for uid in uids:
         found = next((p for p in items if p.get("uid") == uid), None)

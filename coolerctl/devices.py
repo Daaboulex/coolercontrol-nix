@@ -23,7 +23,7 @@ def devices_list(ctx):
     for dev in devs:
         uid = dev.get("uid", "?")
         name = dev.get("name", uid)
-        d_type = dev.get("d_type", "")
+        d_type = dev.get("type", "")
         info_data = dev.get("info", {})
         model = info_data.get("model", dev.get("model", ""))
         click.echo(f"  {_c(BOLD, name)}")
@@ -164,17 +164,33 @@ def devices_set_lighting(
 @click.argument("device_uid")
 @click.argument("channel")
 @click.option(
-    "--mode", "-m", required=True, help="LCD mode (none, static, carousel, liquid-temp)"
+    "--mode",
+    "-m",
+    type=click.Choice(["none", "liquid"]),
+    required=True,
+    help="LCD mode. An image is set with `coolerctl lcd upload-image`",
 )
 @click.option("--brightness", "-b", type=int, help="LCD brightness 0-100")
+@click.option(
+    "--orientation",
+    type=click.Choice(["0", "90", "180", "270"]),
+    help="Screen orientation in degrees",
+)
 @click.pass_context
 def devices_set_lcd(
-    ctx, device_uid: str, channel: str, mode: str, brightness: int | None
+    ctx,
+    device_uid: str,
+    channel: str,
+    mode: str,
+    brightness: int | None,
+    orientation: str | None,
 ):
     """Set channel LCD mode."""
-    payload = {"mode": mode, "colors": []}
+    payload = {"mode": mode}
     if brightness is not None:
         payload["brightness"] = brightness
+    if orientation is not None:
+        payload["orientation"] = int(orientation)
     api(
         "PUT",
         f"/devices/{device_uid}/settings/{channel}/lcd",

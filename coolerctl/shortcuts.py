@@ -75,13 +75,7 @@ def thinkpad_fan_control(ctx, enable: bool):
 def detect(ctx, load_modules: bool):
     """Detect hardware (optionally load kernel modules)."""
     if load_modules:
-        data = api("POST", "/detect", ctx.obj["base"])
+        data = api("POST", "/detect", ctx.obj["base"], json={"load_modules": True})
     else:
         data = api("GET", "/detect", ctx.obj["base"])
-    if ctx.obj["json"]:
-        fmt_json(data)
-        return
-    if data:
-        fmt_json(data)
-    else:
-        click.echo("Hardware detection complete")
+    fmt_json(data)

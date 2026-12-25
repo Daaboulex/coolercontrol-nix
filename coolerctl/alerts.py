@@ -1,6 +1,7 @@
 """Temperature/sensor alert management."""
 
 import json
+import uuid
 
 import click
 
@@ -21,26 +22,18 @@ def alerts_list(ctx):
     if ctx.obj["json"]:
         fmt_json(data)
         return
-    items = data if isinstance(data, list) else data.get("alerts", []) if data else []
-    if not items:
+    if not data["alerts"]:
         click.echo("No alerts configured")
         return
-    for a in items:
-        uid = a.get("uid", "?")
-        name = a.get("name", uid)
-        state = a.get("state", "?")
-        min_v = a.get("min", "?")
-        max_v = a.get("max", "?")
-        shutdown = a.get("shutdown_on_activation", False)
-        state_color = RED if state == "Active" else GREEN
-        click.echo(f"  {_c(state_color, name)} (uid: {uid})")
-        click.echo(f"    Range: {min_v} - {max_v}  |  State: {state}")
-        src = a.get("channel_source", {})
-        if src:
+    for a in data["alerts"]:
+        state_color = RED if a["state"] == "Active" else GREEN
+        click.echo(f"  {_c(state_color, a['name'])} (uid: {a['uid']})")
+        click.echo(f"    Range: {a['min']} - {a['max']}  |  State: {a['state']}")
+        for src in a["channel_sources"]:
             click.echo(
-                f"    Source: {src.get('channel_name', '?')} @ {src.get('device_uid', '?')[:16]}"
+                f"    Source: {src['channel_name']} {src['channel_metric']} @ {src['device_uid'][:16]}"
             )
-        if shutdown:
+        if a["shutdown_on_activation"]:
             click.echo(f"    {_c(RED, '!! Shutdown on activation')}")
         click.echo()
 
@@ -51,6 +44,15 @@ def alerts_list(ctx):
 @click.option("--max", "max_val", type=float, required=True, help="Max threshold")
 @click.option("--device", required=True, help="Device UID")
 @click.option("--channel", required=True, help="Channel name")
+@click.option(
+    "--metric",
+    type=click.Choice(["Temp", "Duty", "Load", "RPM", "Freq"]),
+    default="Temp",
+    help="What to watch on the channel",
+)
+@click.option(
+    "--warmup", type=float, default=0, help="Seconds out of range before it fires"
+)
 @click.option("--notify/--no-notify", default=True, help="Desktop notification")
 @click.option(
     "--shutdown/--no-shutdown",
@@ -66,15 +68,21 @@ def alerts_create(
     max_val: float,
     device: str,
     channel: str,
+    metric: str,
+    warmup: float,
     notify: bool,
     shutdown_on_activation: bool,
 ):
     """Create a new alert."""
     payload = {
+        "uid": str(uuid.uuid4()),
         "name": name,
         "min": min_val,
         "max": max_val,
-        "channel_source": {"device_uid": device, "channel_name": channel},
+        "warmup_duration": warmup,
+        "channel_sources": [
+            {"device_uid": device, "channel_name": channel, "channel_metric": metric}
+        ],
         "desktop_notify": notify,
         "desktop_notify_audio": False,
         "desktop_notify_recovery": True,
@@ -111,8 +119,7 @@ def alerts_update(
         api("PUT", "/alerts", ctx.obj["base"], json=payload)
         click.echo(f"Updated alert from {json_file}")
         return
-    all_alerts = api("GET", "/alerts", ctx.obj["base"])
-    items = all_alerts if isinstance(all_alerts, list) else all_alerts.get("alerts", [])
+    items = api("GET", "/alerts", ctx.obj["base"])["alerts"]
     current = next((a for a in items if a.get("uid") == alert_uid), None)
     if not current:
         raise ApiError(f"Alert {alert_uid} not found")

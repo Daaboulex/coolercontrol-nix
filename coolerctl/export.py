@@ -4,7 +4,8 @@ import re
 
 import click
 
-from .api import ApiError, api, api_raw
+from .api import ApiError, api
+from .state import by_channel, mode_channels
 
 _UNAVAILABLE = object()
 _NIX_KEYWORDS = frozenset(
@@ -12,6 +13,9 @@ _NIX_KEYWORDS = frozenset(
 )
 _NIX_IDENT = re.compile(r"[A-Za-z_][A-Za-z0-9_'-]*\Z")
 _NIX_ESCAPES = {'"': '\\"', "\\": "\\\\", "\n": "\\n", "\r": "\\r", "\t": "\\t"}
+_WRITTEN_BY_THE_DAEMON = frozenset(
+    ("children", "parents", "state", "source_states", "tls_fingerprint")
+)
 
 
 def _nix_str(value):
@@ -26,12 +30,6 @@ def _nix_key(key):
     if _NIX_IDENT.match(key) and key not in _NIX_KEYWORDS:
         return key
     return _nix_str(key)
-
-
-def _nix_indented(text, indent):
-    """Render text as the body of a Nix '' indented string."""
-    body = text.replace("''", "'''").replace("${", "''${")
-    return "\n".join(f"{indent}{line}" for line in body.splitlines())
 
 
 def _comment(text):
@@ -111,15 +109,40 @@ def _to_nix(data, indent="", key_field=None):
     return _nix_str(data)
 
 
+def _declared(entry: dict) -> dict:
+    """What a user would declare of an object the daemon returned."""
+    return {
+        key: value
+        for key, value in entry.items()
+        if value is not None and key not in _WRITTEN_BY_THE_DAEMON
+    }
+
+
+def _declared_profile(profile: dict) -> dict:
+    declared = _declared(profile)
+    if "speed_profile" in declared:
+        declared["speed_profile"] = [
+            {"temp": temp, "duty": duty} for temp, duty in declared["speed_profile"]
+        ]
+    return declared
+
+
+def _declared_mode(mode: dict) -> dict:
+    return {
+        "uid": mode["uid"],
+        "name": mode["name"],
+        "device_settings": mode_channels(mode),
+    }
+
+
 @click.command("export-config")
 @click.pass_context
 def export_config(ctx):
     """Export current daemon state as a Nix attrset for Home Manager.
 
-    Outputs a 1:1 declarative configuration block that can be pasted
-    directly into your coolercontrol.nix file. A section the daemon
-    refuses is emitted empty, marked in place, and reported on stderr
-    with a non-zero exit — never left half-written.
+    The attrset is what `programs.coolercontrol` takes. A section the
+    daemon refuses is emitted empty, marked in place, and reported on
+    stderr with a non-zero exit — never left half-written.
     """
     import datetime
 
@@ -135,20 +158,15 @@ def export_config(ctx):
             click.echo(f"{note_indent}# {path} not exported: {_comment(e)}")
             return _UNAVAILABLE
 
-    def get_list(path, key):
-        resp = get(path)
-        if resp is _UNAVAILABLE:
-            return []
-        if isinstance(resp, dict):
-            return resp.get(key, [])
-        return resp or []
+    def get_list(path, key, note_indent="  "):
+        resp = get(path, note_indent)
+        return [] if resp is _UNAVAILABLE else resp[key]
 
     click.echo("# CoolerControl configuration export")
     click.echo(f"# Generated: {now}")
     click.echo(f"# Source: {base}")
     click.echo("#")
-    click.echo("# This is a documentation snapshot of the daemon's current state.")
-    click.echo("# Paste relevant sections into your Home Manager coolercontrol config.")
+    click.echo("# Merge into programs.coolercontrol of the Home Manager module.")
     click.echo("\n{")
 
     # ── Devices (Hardware Reference) ──
@@ -166,108 +184,48 @@ def export_config(ctx):
         uid = dev.get("uid")
         name = _unique_key(dev.get("name", uid), device_keys)
 
-        settings = get(f"/devices/{uid}/settings", "    ")
-        if not isinstance(settings, dict):
-            settings = {}
-
-        legacy690 = False
-        legacy_note = None
-        try:
-            lresp = api("GET", f"/devices/{uid}/asetek690", base)
-            if isinstance(lresp, dict):
-                legacy690 = lresp.get("is_legacy690", False)
-        except ApiError as e:
-            if "405" not in str(e):
-                failures.append(f"/devices/{uid}/asetek690: {_comment(e)}")
-                legacy_note = f"      # asetek690 probe failed: {_comment(e)}"
-
+        channels = by_channel(get_list(f"/devices/{uid}/settings", "settings", "    "))
         click.echo(f"    {_nix_key(name)} = {{")
-        if legacy_note:
-            click.echo(legacy_note)
         click.echo(f"      uid = {_nix_str(uid)};")
-        if legacy690:
-            click.echo("      is_legacy690 = true;")
-        click.echo(f"      channels = {_to_nix(settings, '      ')};")
+        click.echo(f"      channels = {_to_nix(channels, '      ')};")
         click.echo("    };")
     click.echo("  };\n")
 
     # ── Profiles ──
     click.echo("  # ── Profiles (fan curves) ──")
-    profiles = [
-        dict(
-            p,
-            speed_profile=[{"temp": pt[0], "duty": pt[1]} for pt in p["speed_profile"]],
-        )
-        if p.get("speed_profile")
-        else p
-        for p in get_list("/profiles", "profiles")
-    ]
+    profiles = [_declared_profile(p) for p in get_list("/profiles", "profiles")]
     click.echo(f"  profiles = {_to_nix(profiles, '  ', key_field='name')};\n")
 
     # ── Functions ──
     click.echo("  # ── Functions ──")
-    functions = get_list("/functions", "functions")
+    functions = [_declared(f) for f in get_list("/functions", "functions")]
     click.echo(f"  functions = {_to_nix(functions, '  ', key_field='name')};\n")
 
     # ── Modes ──
     click.echo("  # ── Modes ──")
-    modes = get_list("/modes", "modes")
+    modes = [_declared_mode(m) for m in get_list("/modes", "modes")]
     click.echo(f"  modes = {_to_nix(modes, '  ', key_field='name')};\n")
 
     # ── Active Mode ──
     click.echo("  # ── Active Mode ──")
     active = get("/modes-active")
-    if active is _UNAVAILABLE:
-        active = None
-    elif isinstance(active, list) and active:
-        active = active[0]
-    elif isinstance(active, dict):
-        active = active.get("current_mode_uid")
+    active = None if active is _UNAVAILABLE else active["current_mode_uid"]
     click.echo(f"  activeMode = {_to_nix(active, '  ')};\n")
 
     # ── Custom Sensors ──
     click.echo("  # ── Custom Sensors ──")
-    custom = get_list("/custom-sensors", "custom_sensors")
+    custom = [_declared(s) for s in get_list("/custom-sensors", "custom_sensors")]
     click.echo(f"  customSensors = {_to_nix(custom, '  ', key_field='id')};\n")
-
-    # ── Plugins ──
-    click.echo("  # ── Plugins ──")
-    plugins_resp = get("/plugins")
-    if plugins_resp is _UNAVAILABLE or not plugins_resp:
-        plugins_list = []
-    elif isinstance(plugins_resp, list):
-        plugins_list = plugins_resp
-    else:
-        plugins_list = [plugins_resp]
-    click.echo("  plugins = {")
-    plugin_keys = set()
-    for p in plugins_list:
-        pid = p.get("id")
-        name = _unique_key(p.get("name", pid), plugin_keys)
-        try:
-            p_config = api_raw("GET", f"/plugins/{pid}/config", base) or ""
-        except ApiError as e:
-            failures.append(f"/plugins/{pid}/config: {_comment(e)}")
-            click.echo(f"    # {_comment(name)} not exported: {_comment(e)}")
-            continue
-        click.echo(f"    {_nix_key(name)} = {{")
-        click.echo(f"      id = {_nix_str(pid)};")
-        click.echo("      config = ''")
-        click.echo(_nix_indented(p_config, "        "))
-        click.echo("      '';")
-        click.echo("    };")
-    click.echo("  };\n")
 
     # ── Alerts ──
     click.echo("  # ── Alerts ──")
-    alerts_data = get_list("/alerts", "alerts")
+    alerts_data = [_declared(a) for a in get_list("/alerts", "alerts")]
     click.echo(f"  alerts = {_to_nix(alerts_data, '  ')};\n")
 
     # ── Global Settings ──
     click.echo("  # ── Global Settings ──")
     settings = get("/settings")
-    if not isinstance(settings, dict):
-        settings = {}
+    settings = {} if settings is _UNAVAILABLE else _declared(settings)
     click.echo(f"  settings = {_to_nix(settings, '  ')};\n")
 
     click.echo("}")

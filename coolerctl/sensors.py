@@ -21,34 +21,21 @@ def custom_sensors_list(ctx):
     if ctx.obj["json"]:
         fmt_json(data)
         return
-    items = (
-        data
-        if isinstance(data, list)
-        else data.get("custom_sensors", [])
-        if data
-        else []
-    )
-    if not items:
+    if not data["custom_sensors"]:
         click.echo("No custom sensors configured")
         return
-    for s in items:
-        uid = s.get("id", "?")
-        cs_type = s.get("cs_type", "?")
-        mix_fn = s.get("mix_function", "?")
-        sources = s.get("sources", [])
-        file_path = s.get("file_path")
-        click.echo(f"  {_c(BOLD, uid)} ({cs_type})")
-        click.echo(f"    Mix function: {mix_fn}")
-        if file_path:
-            click.echo(f"    File: {file_path}")
-        if sources:
-            click.echo(f"    Sources: {len(sources)}")
-            for src in sources[:5]:
-                ts = src.get("temp_source", {})
-                w = src.get("weight", 1.0)
-                click.echo(
-                    f"      - {ts.get('temp_name', '?')} @ {ts.get('device_uid', '?')[:16]} (weight: {w})"
-                )
+    for s in data["custom_sensors"]:
+        click.echo(f"  {_c(BOLD, s['id'])} ({s['cs_type']}, {s['metric']})")
+        if "mix_function" in s:
+            click.echo(f"    Mix function: {s['mix_function']}")
+        if "file_path" in s:
+            click.echo(f"    File: {s['file_path']}")
+        for src in s.get("sources", []):
+            read = src.get("temp_source") or src["channel_source"]
+            name = read.get("temp_name") or read["channel_name"]
+            click.echo(
+                f"    Source: {name} @ {read['device_uid'][:16]} (weight: {src['weight']})"
+            )
         click.echo()
 
 
@@ -62,35 +49,51 @@ def custom_sensors_show(ctx, sensor_id: str):
 
 
 @custom_sensors.command("create")
-@click.argument(
-    "cs_type",
-    type=click.Choice(["Mix", "Max", "Min", "Average", "WeightedAvg", "Delta"]),
+@click.argument("sensor_id")
+@click.option(
+    "--function",
+    "-f",
+    "mix_function",
+    type=click.Choice(["Min", "Max", "Delta", "Avg", "WeightedAvg", "Sum"]),
+    default="Max",
+    help="How the sources become one temperature",
 )
 @click.option(
     "--source",
     "-s",
     multiple=True,
     required=True,
-    help="Source as device_uid:channel_name (can repeat)",
+    help="Source as device_uid:temp_name or device_uid:temp_name:weight (can repeat)",
 )
 @click.pass_context
-def custom_sensors_create(ctx, cs_type: str, source: tuple):
-    """Create a custom sensor from multiple source channels."""
+def custom_sensors_create(ctx, sensor_id: str, mix_function: str, source: tuple):
+    """Create a sensor that mixes other temperatures."""
     sources = []
     for s in source:
-        parts = s.split(":")
-        if len(parts) != 2:
+        device_uid, _, rest = s.partition(":")
+        temp_name, _, weight = rest.partition(":")
+        if not temp_name or not (weight or "1").isdigit():
             raise click.BadParameter(
-                f"Source must be device_uid:channel_name, got: {s}"
+                f"Source must be device_uid:temp_name[:weight], got: {s}"
             )
-        sources.append({"device_uid": parts[0], "temp_name": parts[1]})
+        sources.append(
+            {
+                "weight": int(weight or 1),
+                "temp_source": {"device_uid": device_uid, "temp_name": temp_name},
+            }
+        )
     api(
         "POST",
         "/custom-sensors",
         ctx.obj["base"],
-        json={"cs_type": cs_type, "sources": sources},
+        json={
+            "id": sensor_id,
+            "cs_type": "Mix",
+            "mix_function": mix_function,
+            "sources": sources,
+        },
     )
-    click.echo(f"Created custom sensor ({cs_type})")
+    click.echo(f"Created custom sensor: {sensor_id}")
 
 
 @custom_sensors.command("update")
@@ -114,14 +117,3 @@ def custom_sensors_delete(ctx, sensor_id: str, yes: bool):
         click.confirm(f"Delete custom sensor {sensor_id}?", abort=True)
     api("DELETE", f"/custom-sensors/{sensor_id}", ctx.obj["base"])
     click.echo(f"Deleted custom sensor: {sensor_id}")
-
-
-@custom_sensors.command("order")
-@click.argument("json_file", type=click.Path(exists=True))
-@click.pass_context
-def custom_sensors_order(ctx, json_file: str):
-    """Set custom sensor display order from a JSON file."""
-    with open(json_file) as f:
-        payload = json.load(f)
-    api("POST", "/custom-sensors/order", ctx.obj["base"], json=payload)
-    click.echo("Custom sensor order updated")

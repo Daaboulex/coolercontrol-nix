@@ -5,6 +5,7 @@ import sys
 import click
 
 from .api import api, device_statuses
+from .auth import needs_password
 from .output import BOLD, GREEN, RED, YELLOW, _c, _temp_color, fmt_json
 
 
@@ -34,28 +35,23 @@ def health(ctx):
     if ctx.obj["json"]:
         fmt_json(data)
         return
-    if not data:
-        click.echo("No health data returned")
-        return
-    details = data.get("details", {})
-    click.echo(f"Status:    {_c(GREEN, data.get('status', 'unknown'))}")
-    click.echo(f"Version:   {details.get('version', 'unknown')}")
-    click.echo(f"PID:       {details.get('pid', '?')}")
-    uptime = details.get("uptime", "?")
-    click.echo(f"Uptime:    {uptime}s")
-    click.echo(f"Memory:    {details.get('memory_mb', '?')} MB")
-    liq = details.get("liquidctl_connected")
+    details = data["details"]
+    click.echo(f"Status:    {_c(GREEN, data['status'])}")
+    click.echo(f"Version:   {details['version']}")
+    click.echo(f"PID:       {details['pid']}")
+    click.echo(f"Uptime:    {details['uptime']}")
+    click.echo(f"Memory:    {details['memory_mb']} MB")
+    liq = details["liquidctl_connected"]
     click.echo(f"Liquidctl: {'connected' if liq else 'not connected'}")
-    errs = details.get("errors", [])
-    warns = details.get("warnings", [])
-    if errs:
-        click.echo(f"Errors:    {_c(RED, str(len(errs)))}")
-    if warns:
-        click.echo(f"Warnings:  {_c(YELLOW, str(len(warns)))}")
+    if details["errors"]:
+        click.echo(f"Errors:    {_c(RED, str(details['errors']))}")
+    if details["warnings"]:
+        click.echo(f"Warnings:  {_c(YELLOW, str(details['warnings']))}")
 
 
 @click.command()
 @click.pass_context
+@needs_password
 def shutdown(ctx):
     """Shutdown the CoolerControl daemon."""
     api("POST", "/shutdown", ctx.obj["base"])
@@ -84,9 +80,6 @@ def status(ctx, device_uid: str | None, channel: str | None):
     base = ctx.obj["base"]
     if device_uid and channel:
         data = api("GET", f"/status/{device_uid}/channels/{channel}", base)
-        if ctx.obj["json"]:
-            fmt_json(data)
-            return
         fmt_json(data)
         return
     devices = device_statuses(base)

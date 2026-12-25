@@ -100,7 +100,8 @@ example is in [docs/HOME-MANAGER.md](docs/HOME-MANAGER.md).
 |---|---|---|
 | `configFile` | this flake's NixOS module | A `config.toml` copied into `/var/lib/coolercontrol/` once |
 | `cli.enable` | this flake's NixOS module | Install `coolerctl`, on by default |
-| `profiles`, `functions`, `modes` | Home Manager | The fan curves, functions and modes to apply |
+| `profiles`, `functions`, `modes` | Home Manager | The fan curves, functions and modes to create or change |
+| `devices` | Home Manager | Which profile or fixed duty drives each channel |
 | `activeMode` | Home Manager | The mode to activate at login |
 | `settings` | Home Manager | Global daemon settings |
 
@@ -111,7 +112,8 @@ default: [docs/OPTIONS.md](docs/OPTIONS.md).
 
 - `configFile` only seeds a machine whose daemon has no `config.toml` yet.
 - The Home Manager module needs a saved token, renewed after a password change.
-- `duty_minimum` on a function must be at least 1.
+- Plugins cannot be declared: the daemon takes their settings with the admin
+  password only.
 - Motherboard fan headers need a Super I/O kernel module. Which one is in
   [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md).
 
@@ -123,14 +125,12 @@ journalctl --user -u coolercontrol-apply -e
 systemctl --user restart coolercontrol-apply
 ```
 
-The log shows the exact HTTP error. A 401 means the token is stale, so run
-`coolerctl auth login`. "CoolerControl daemon not reachable after 30s" means
-the daemon is not running, so check `systemctl status coolercontrold`. The
-other errors are listed in [docs/HOME-MANAGER.md](docs/HOME-MANAGER.md).
+The log names each object and the daemon's reason. What to do about each is in
+[docs/HOME-MANAGER.md](docs/HOME-MANAGER.md#when-it-fails).
 
 ## More
 
-- [docs/HOME-MANAGER.md](docs/HOME-MANAGER.md): a full example, the API's rules
+- [docs/HOME-MANAGER.md](docs/HOME-MANAGER.md): what is applied and when, an example
 - [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md): hardware, kernel modules, migration
 - [docs/DESIGN.md](docs/DESIGN.md): the two module paths, build settings, credits
 - [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md): building, the checks, updates

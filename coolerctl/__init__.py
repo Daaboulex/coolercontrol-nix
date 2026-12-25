@@ -1,9 +1,7 @@
 """coolerctl — CLI for CoolerControl daemon REST API.
 
-Wraps the coolercontrold HTTP API for scripting, automation,
-StreamController integration, and LLM-driven fan curve tuning.
-
-Covers all 79 endpoints from the CoolerControl OpenAPI v4.0.0 spec.
+Wraps the coolercontrold HTTP API for scripting, and applies what the
+Home Manager module declares.
 """
 
 import click
@@ -14,7 +12,7 @@ from .api import DEFAULT_BASE
 
 
 @click.group()
-@click.version_option(version="0.1.0", prog_name="coolerctl")
+@click.version_option(version="0.2.0", prog_name="coolerctl")
 @click.option(
     "--base-url",
     "-u",
@@ -62,6 +60,7 @@ cli.add_command(plugins)
 
 # ── Register top-level commands ──
 
+from .apply import apply_state  # noqa: E402
 from .daemon import acknowledge, handshake, health, shutdown, status  # noqa: E402
 from .export import export_config  # noqa: E402
 from .shortcuts import (  # noqa: E402
@@ -95,6 +94,7 @@ cli.add_command(quick_fans)
 cli.add_command(thinkpad_fan_control)
 cli.add_command(detect)
 cli.add_command(export_config)
+cli.add_command(apply_state)
 
 
 def main():

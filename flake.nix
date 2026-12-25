@@ -89,6 +89,24 @@
         }:
         let
           src = mkSrc pkgs;
+          stateFile =
+            settings:
+            (inputs.home-manager.lib.homeManagerConfiguration {
+              inherit pkgs;
+              modules = [
+                self.homeModules.default
+                {
+                  home = {
+                    username = "ci";
+                    homeDirectory = "/home/ci";
+                    stateVersion = "24.05";
+                  };
+                  programs.coolercontrol = settings // {
+                    enable = true;
+                  };
+                }
+              ];
+            }).config.programs.coolercontrol.stateFile;
         in
         {
           packages.coolercontrol-ui-data = pkgs.callPackage ./coolercontrol-ui-data.nix {
@@ -103,18 +121,15 @@
           packages.coolerctl = pkgs.callPackage ./coolerctl/package.nix { };
           packages.default = self'.packages.coolercontrold;
 
-          # `coolerctl export-config` must emit Nix a user can paste back.
-          # Importing its committed fixture makes that a build-time property --
-          # a bad quote fails to parse, an unescaped ${...} fails to evaluate --
-          # and the CLI's own test suite fails if generator and fixture drift.
-          checks.export-config-is-valid-nix =
-            let
-              exported = import ./coolerctl/export-config.golden;
-            in
-            pkgs.runCommand "export-config-is-valid-nix" { } ''
-              test "${builtins.deepSeq exported "ok"}" = ok
-              touch "$out"
-            '';
+          checks.coolerctl-matches-the-api-document = pkgs.callPackage ./tests/api-document.nix {
+            inherit src;
+            exportedState = stateFile (import ./coolerctl/export-config.golden);
+          };
+
+          checks.declared-state-reaches-the-fan = pkgs.callPackage ./tests/daemon.nix {
+            inherit (self'.packages) coolercontrold coolerctl;
+            stateFile = stateFile (import ./tests/declared.nix);
+          };
 
           # The daemon reaches libdrm through libdrm_amdgpu_sys, which dlopens
           # libdrm_amdgpu.so.1, so nothing links it and buildInputs alone leaves
@@ -210,12 +225,14 @@
                 fi
                 touch "$out"
               '';
-          # The HM module only shells out to curl at runtime — no overlay needed.
           checks.module-eval-hm = inputs.std.lib.homeModuleCheck {
             inherit (inputs) nixpkgs home-manager;
             inherit system;
             module = ./hm-module.nix;
-            config.programs.coolercontrol.enable = true;
+            config.programs.coolercontrol = import ./tests/declared.nix // {
+              enable = true;
+              extraCommands = [ "true" ];
+            };
           };
         };
     };

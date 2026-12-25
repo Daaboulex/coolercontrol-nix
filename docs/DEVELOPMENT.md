@@ -36,28 +36,31 @@ The packages, the overlay, both modules and the checks are wired together in
 | [`coolerctl/`](../coolerctl/package.nix) | The CLI and its tests |
 | [`module.nix`](../module.nix) | The NixOS module |
 | [`hm-module.nix`](../hm-module.nix) | The Home Manager module |
+| [`tests/`](../tests/daemon.nix) | The checks that start the daemon or read upstream's API document |
 
 ## Checks
 
-- `export-config-is-valid-nix` imports the committed fixture of
-  `coolerctl export-config`, so output a user cannot paste back fails the
-  build. The CLI's own test suite fails if the generator and the fixture drift.
-- A generated fixture that holds Nix text gets an extension the formatter never
-  matches, as `coolerctl/export-config.golden`: `import` still reads it, and
-  `nix fmt` would rewrite it and fail the drift test.
+- `declared-state-reaches-the-fan` starts the packaged daemon in the build with
+  a made-up fan controller and applies [`tests/declared.nix`](../tests/declared.nix):
+  the fan has to reach the declared duty, a second run has to change nothing, a
+  duty set by hand has to be brought back, and a field the daemon drops has to
+  be reported.
+- `coolerctl-matches-the-api-document` holds every request of `coolerctl` to
+  upstream's OpenAPI document, and proves that an exported configuration applied
+  again changes nothing. A new command needs an entry in
+  [`test_api_document.py`](../coolerctl/test_api_document.py).
+- `nixpkgs-module-takes-these-packages` evaluates nixpkgs' own module with the
+  overlay and fails when it installs another CoolerControl.
 - `amdgpu-library-resolves` fails when nothing in the daemon's RUNPATH provides
   `libdrm_amdgpu.so.1`.
 - `gpu-stress-libraries-resolve` does the same for `libvulkan.so.1` and
   `libEGL.so.1`.
-- `nixpkgs-module-takes-these-packages` evaluates nixpkgs' own module with the
-  overlay and fails when it installs another CoolerControl.
-- `module-eval-nixos` evaluates the NixOS module with the overlay and its
+- `module-eval-nixos` and `module-eval-hm` evaluate the two modules with their
   options set.
-- `module-eval-hm` evaluates the Home Manager module with
-  `programs.coolercontrol.enable = true`. It needs no overlay.
 
-The reasons behind the library and patch checks are in
-[DESIGN.md](DESIGN.md).
+The CLI's own tests run when it is built. `export-config.golden` is what
+`coolerctl export-config` prints for the replies in `replies.json`. It has an
+extension the formatter does not match, since `nix fmt` would rewrite it.
 
 ## Upstream and updates
 

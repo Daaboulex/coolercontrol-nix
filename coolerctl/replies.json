@@ -1,0 +1,416 @@
+{
+  "/devices": {
+    "devices": [
+      {
+        "name": "Custom Sensors",
+        "system_name": "Custom Sensors",
+        "type": "CustomSensors",
+        "type_index": 1,
+        "uid": "sensors",
+        "lc_info": null,
+        "info": {
+          "channels": {},
+          "temps": {
+            "file": {
+              "label": "File",
+              "number": 1
+            },
+            "hottest": {
+              "label": "Hottest",
+              "number": 2
+            }
+          },
+          "lighting_speeds": [],
+          "temp_min": 0,
+          "temp_max": 150,
+          "profile_max_length": 21,
+          "profile_min_length": 2,
+          "model": null,
+          "thinkpad_fan_control": null,
+          "amd_gpu_overdrive": null,
+          "per_thread_freq": null,
+          "driver_info": {
+            "drv_type": "CoolerControl",
+            "name": "CustomSensors",
+            "version": "5.2.1"
+          }
+        }
+      },
+      {
+        "name": "Board ${x}",
+        "system_name": "Board ${x}",
+        "type": "Hwmon",
+        "type_index": 1,
+        "uid": "board-1",
+        "lc_info": null,
+        "info": {
+          "channels": {
+            "fan one": {
+              "label": null,
+              "speed_options": {
+                "min_duty": 0,
+                "max_duty": 100,
+                "fixed_enabled": true,
+                "extension": null
+              },
+              "lighting_modes": [],
+              "lcd_modes": [],
+              "lcd_info": null
+            },
+            "2nd fan": {
+              "label": null,
+              "speed_options": {
+                "min_duty": 0,
+                "max_duty": 100,
+                "fixed_enabled": true,
+                "extension": null
+              },
+              "lighting_modes": [],
+              "lcd_modes": [],
+              "lcd_info": null
+            }
+          },
+          "temps": {
+            "temp1": {
+              "label": "Temp1",
+              "number": 1
+            }
+          },
+          "lighting_speeds": [],
+          "temp_min": 0,
+          "temp_max": 150,
+          "profile_max_length": 21,
+          "profile_min_length": 2,
+          "model": null,
+          "thinkpad_fan_control": null,
+          "amd_gpu_overdrive": null,
+          "per_thread_freq": null,
+          "driver_info": {
+            "drv_type": "Kernel",
+            "name": "nct6775",
+            "version": "6.12.0",
+            "locations": [
+              "/sys/class/hwmon/hwmon0"
+            ]
+          }
+        }
+      },
+      {
+        "name": "Board ${x}",
+        "system_name": "Board ${x}",
+        "type": "Hwmon",
+        "type_index": 2,
+        "uid": "board-2",
+        "lc_info": null,
+        "info": {
+          "channels": {
+            "pump": {
+              "label": null,
+              "speed_options": {
+                "min_duty": 0,
+                "max_duty": 100,
+                "fixed_enabled": true,
+                "extension": null
+              },
+              "lighting_modes": [],
+              "lcd_modes": [],
+              "lcd_info": null
+            }
+          },
+          "temps": {
+            "temp1": {
+              "label": "Temp1",
+              "number": 1
+            }
+          },
+          "lighting_speeds": [],
+          "temp_min": 0,
+          "temp_max": 150,
+          "profile_max_length": 21,
+          "profile_min_length": 2,
+          "model": null,
+          "thinkpad_fan_control": null,
+          "amd_gpu_overdrive": null,
+          "per_thread_freq": null,
+          "driver_info": {
+            "drv_type": "Kernel",
+            "name": "nct6775",
+            "version": "6.12.0",
+            "locations": [
+              "/sys/class/hwmon/hwmon0"
+            ]
+          }
+        }
+      }
+    ]
+  },
+  "/devices/sensors/settings": {
+    "settings": []
+  },
+  "/devices/board-1/settings": {
+    "settings": [
+      {
+        "channel_name": "2nd fan",
+        "speed_fixed": 40
+      },
+      {
+        "channel_name": "fan one",
+        "profile_uid": "curve"
+      }
+    ]
+  },
+  "/devices/board-2/settings": {
+    "settings": [
+      {
+        "channel_name": "pump",
+        "speed_fixed": 70
+      }
+    ]
+  },
+  "/profiles": {
+    "profiles": [
+      {
+        "uid": "0",
+        "name": "Unmanaged",
+        "function_uid": "0",
+        "p_type": "Default"
+      },
+      {
+        "uid": "curve",
+        "name": "Silent Curve",
+        "function_uid": "smooth",
+        "p_type": "Graph",
+        "speed_profile": [
+          [
+            30.0,
+            20
+          ],
+          [
+            45.0,
+            60
+          ],
+          [
+            80.0,
+            100
+          ]
+        ],
+        "temp_source": {
+          "temp_name": "temp1",
+          "device_uid": "board-1"
+        },
+        "temp_min": null,
+        "temp_max": null
+      },
+      {
+        "uid": "half",
+        "name": "Silent Curve",
+        "function_uid": "0",
+        "p_type": "Fixed",
+        "speed_fixed": 50
+      },
+      {
+        "uid": "louder",
+        "name": "Louder of two",
+        "function_uid": "0",
+        "p_type": "Mix",
+        "member_profile_uids": [
+          "curve",
+          "half"
+        ],
+        "mix_function_type": "Max"
+      }
+    ]
+  },
+  "/functions": {
+    "functions": [
+      {
+        "uid": "0",
+        "name": "Default Function",
+        "duty_minimum": 1,
+        "duty_maximum": 100,
+        "step_size_min_decreasing": 0,
+        "step_size_max_decreasing": 0,
+        "threshold_hopping": true,
+        "bypass_min_at_extremes": false,
+        "f_type": "Identity"
+      },
+      {
+        "uid": "slow",
+        "name": "Someone's slow one",
+        "duty_minimum": 2,
+        "duty_maximum": 100,
+        "step_size_min_decreasing": 0,
+        "step_size_max_decreasing": 0,
+        "threshold_hopping": false,
+        "bypass_min_at_extremes": false,
+        "f_type": "Standard",
+        "deviance": 2.5,
+        "only_downward": true,
+        "response_delay": 3,
+        "stabilization_window_up": 0,
+        "stabilization_window_down": 0
+      },
+      {
+        "uid": "smooth",
+        "name": "Smooth",
+        "duty_minimum": 1,
+        "duty_maximum": 100,
+        "step_size_min_decreasing": 0,
+        "step_size_max_decreasing": 0,
+        "threshold_hopping": false,
+        "bypass_min_at_extremes": false,
+        "f_type": "Identity"
+      }
+    ]
+  },
+  "/modes": {
+    "modes": [
+      {
+        "uid": "m-1",
+        "name": "Loud",
+        "device_settings": [
+          [
+            "board-1",
+            [
+              {
+                "channel_name": "2nd fan",
+                "speed_fixed": 40
+              },
+              {
+                "channel_name": "fan one",
+                "speed_fixed": 100
+              }
+            ]
+          ],
+          [
+            "board-2",
+            [
+              {
+                "channel_name": "pump",
+                "speed_fixed": 70
+              }
+            ]
+          ]
+        ]
+      },
+      {
+        "uid": "m-2",
+        "name": "in",
+        "device_settings": [
+          [
+            "board-1",
+            [
+              {
+                "channel_name": "fan one",
+                "profile_uid": "curve"
+              },
+              {
+                "channel_name": "2nd fan",
+                "speed_fixed": 40
+              }
+            ]
+          ],
+          [
+            "board-2",
+            [
+              {
+                "channel_name": "pump",
+                "speed_fixed": 70
+              }
+            ]
+          ]
+        ]
+      }
+    ]
+  },
+  "/modes-active": {
+    "current_mode_uid": "m-2",
+    "previous_mode_uid": null
+  },
+  "/alerts": {
+    "alerts": [
+      {
+        "uid": "Too hot",
+        "name": "Too hot",
+        "channel_sources": [
+          {
+            "device_uid": "board-1",
+            "channel_name": "temp1",
+            "channel_metric": "Temp"
+          }
+        ],
+        "min": 0.0,
+        "max": 95.0,
+        "state": "Inactive",
+        "source_states": [
+          {
+            "channel_source": {
+              "device_uid": "board-1",
+              "channel_name": "temp1",
+              "channel_metric": "Temp"
+            },
+            "state": "Inactive"
+          }
+        ],
+        "warmup_duration": 5.0,
+        "cooldown_duration": 0.0,
+        "repeat_interval": 0.0,
+        "enabled": true,
+        "silenced_until": null,
+        "desktop_notify": true,
+        "desktop_notify_recovery": true,
+        "desktop_notify_audio": true,
+        "shutdown_on_activation": false
+      }
+    ],
+    "logs": []
+  },
+  "/custom-sensors": {
+    "custom_sensors": [
+      {
+        "id": "2 sensor",
+        "metric": "Temp",
+        "cs_type": "File",
+        "file_path": "/build/sensor",
+        "children": [],
+        "parents": []
+      },
+      {
+        "id": "hottest",
+        "metric": "Temp",
+        "cs_type": "Mix",
+        "mix_function": "Max",
+        "sources": [
+          {
+            "temp_source": {
+              "temp_name": "temp1",
+              "device_uid": "board-1"
+            },
+            "weight": 1
+          }
+        ],
+        "children": [],
+        "parents": []
+      }
+    ]
+  },
+  "/settings": {
+    "apply_on_boot": true,
+    "no_init": false,
+    "startup_delay": 4,
+    "thinkpad_full_speed": false,
+    "liquidctl_integration": true,
+    "hide_duplicate_devices": true,
+    "compress": true,
+    "poll_rate": 1.0,
+    "drivetemp_suspend": false,
+    "allow_unencrypted": false,
+    "protocol_header": null,
+    "sensors_auto_detect": true,
+    "device_listener_enabled": false,
+    "sensors_conf_enabled": true,
+    "tls_strict": false,
+    "tls_fingerprint": "00:11",
+    "debug_logging": false
+  }
+}

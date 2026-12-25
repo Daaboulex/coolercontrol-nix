@@ -8,410 +8,413 @@ Declared in [hm-module.nix](../hm-module.nix).
 
 ### `programs.coolercontrol.enable`
 
-Whether to enable declarative CoolerControl daemon configuration.
+Whether to enable applying the declared CoolerControl settings to the daemon at login.
 
 Type: `boolean`. Default: `false`.
 
+### `programs.coolercontrol.package`
+
+The `coolerctl` that applies the state.
+
+Type: `package`. Default: this flake's `coolerctl`, built with your nixpkgs.
+
 ### `programs.coolercontrol.activeMode`
 
-Mode UID to activate on login.
+The mode to activate, by its uid or its name. Without one the settings of `devices` run.
 
 Type: `null or string`. Default: `null`.
 
 ### `programs.coolercontrol.alerts`
 
-Alert definitions to create.
+Alerts to create or change. A field of upstream's API that has no option here can be set beside the others.
 
-Type: `list of (submodule)`. Default: `[ ]`.
+Type: `list of (open submodule of (JSON value))`. Default: `[ ]`.
 
-### `programs.coolercontrol.alerts.*.channel`
+### `programs.coolercontrol.alerts.*.channel_sources`
 
-Device channel name to monitor.
+What the alert watches.
+
+Type: `list of (submodule)`.
+
+### `programs.coolercontrol.alerts.*.channel_sources.*.channel_metric`
+
+Temp, Duty, Load, RPM or Freq. The same for every source of one alert.
+
+Type: `string`. Default: `"Temp"`.
+
+### `programs.coolercontrol.alerts.*.channel_sources.*.channel_name`
+
+The daemon's name for the channel or the temperature, not its label.
 
 Type: `string`.
 
-### `programs.coolercontrol.alerts.*.extra`
+### `programs.coolercontrol.alerts.*.channel_sources.*.device_uid`
 
-Additional alert fields passed to the API as-is.
+The device to watch.
 
-Type: `attribute set`. Default: `{ }`.
+Type: `string`.
 
-### `programs.coolercontrol.alerts.*.threshold_celsius`
+### `programs.coolercontrol.alerts.*.max`
 
-Temperature threshold in degrees Celsius.
+The alert fires above this value.
 
 Type: `signed integer or floating point number`.
 
-### `programs.coolercontrol.alerts.*.trigger`
+### `programs.coolercontrol.alerts.*.min`
 
-Trigger direction: above or below.
+The alert fires below this value.
 
-Type: `string`. Default: `"above"`.
+Type: `signed integer or floating point number`.
+
+### `programs.coolercontrol.alerts.*.name`
+
+The name the app shows.
+
+Type: `string`.
+
+### `programs.coolercontrol.alerts.*.uid`
+
+The identity the daemon knows it by.
+
+Type: `string`. Default: `name`.
+
+### `programs.coolercontrol.alerts.*.warmup_duration`
+
+Seconds the value has to be out of range before the alert fires.
+
+Type: `signed integer or floating point number`. Default: `0`.
 
 ### `programs.coolercontrol.customSensors`
 
-Custom sensor definitions to create. Keys are arbitrary names, IDs come from the daemon.
+Custom sensors to create or change, as for `functions`.
 
-Type: `lazy attribute set of (submodule)`. Default: `{ }`.
+Type: `attribute set of (open submodule of (JSON value))`. Default: `{ }`.
 
 ### `programs.coolercontrol.customSensors.<name>.cs_type`
 
-Custom sensor type (e.g., Mix, File).
+Mix, File, Offset, TimeAverage or ExponentialMovingAvg.
 
 Type: `string`. Default: `"Mix"`.
 
-### `programs.coolercontrol.customSensors.<name>.extra`
-
-Additional custom sensor fields passed to the API as-is.
-
-Type: `attribute set`. Default: `{ }`.
-
 ### `programs.coolercontrol.customSensors.<name>.id`
 
-Custom sensor ID.
+The name of the sensor, which is also its identity.
 
 Type: `string`.
 
 ### `programs.coolercontrol.customSensors.<name>.mix_function`
 
-Mix function (e.g., Max, Average). Only used if cs_type is Mix.
+How a Mix joins its sources: Min, Max, Delta, Avg, WeightedAvg or Sum. Unset it is Max.
 
-Type: `null or string`. Default: `"Max"`.
+Type: `null or string`. Default: `null`.
 
 ### `programs.coolercontrol.customSensors.<name>.sources`
 
-List of temperature sources for Mix sensors.
+What the sensor reads.
 
-Type: `list of (submodule)`. Default: `[ ]`.
+Type: `null or (list of (open submodule of (JSON value)))`. Default: `null`.
 
 ### `programs.coolercontrol.customSensors.<name>.sources.*.temp_source`
 
-The temperature sensor this source reads.
+The temperature this source reads.
 
-Type: `submodule`.
+Type: `null or (submodule)`. Default: `null`.
 
 ### `programs.coolercontrol.customSensors.<name>.sources.*.temp_source.device_uid`
 
-Device UID.
+The device the temperature belongs to.
 
 Type: `string`.
 
 ### `programs.coolercontrol.customSensors.<name>.sources.*.temp_source.temp_name`
 
-Temperature source name.
+The daemon's name for the temperature, not its label.
 
 Type: `string`.
 
 ### `programs.coolercontrol.customSensors.<name>.sources.*.weight`
 
-Weight of this source.
+The weight of the source in a WeightedAvg.
 
-Type: `signed integer or floating point number`. Default: `1`.
+Type: `8 bit unsigned integer; between 0 and 255 (both inclusive)`. Default: `1`.
 
 ### `programs.coolercontrol.devices`
 
-Per-device settings and channel mappings. Keys are arbitrary names, UIDs come from the daemon.
+What drives the channels of each device. The attribute names are free.
 
-Type: `lazy attribute set of (submodule)`. Default: `{ }`.
+Type: `attribute set of (submodule)`. Default: `{ }`.
 
 ### `programs.coolercontrol.devices.<name>.channels`
 
-Per-channel settings for this device.
+What drives each channel of the device.
 
-Type: `lazy attribute set of (submodule)`. Default: `{ }`.
+Type: `attribute set of (submodule)`. Default: `{ }`.
 
 ### `programs.coolercontrol.devices.<name>.channels.<name>.lcd`
 
-LCD configuration for this channel.
+LCD settings, as upstream's API takes them.
 
-Type: `null or (attribute set)`. Default: `null`.
+Type: `null or JSON value`. Default: `null`.
 
 ### `programs.coolercontrol.devices.<name>.channels.<name>.lighting`
 
-Lighting configuration for this channel.
+Lighting settings, as upstream's API takes them.
 
-Type: `null or (attribute set)`. Default: `null`.
+Type: `null or JSON value`. Default: `null`.
 
 ### `programs.coolercontrol.devices.<name>.channels.<name>.profile_uid`
 
-Profile UID to assign to this channel.
+The profile that drives the channel.
 
 Type: `null or string`. Default: `null`.
 
 ### `programs.coolercontrol.devices.<name>.channels.<name>.speed_fixed`
 
-Fixed speed percentage for manual mode.
+A fixed duty in percent instead of a profile.
 
 Type: `null or signed integer`. Default: `null`.
 
 ### `programs.coolercontrol.devices.<name>.is_legacy690`
 
-Whether to enable AseTek 690 legacy mode.
+Whether an AseTek 690 cooler is the legacy one.
 
 Type: `null or boolean`. Default: `null`.
 
 ### `programs.coolercontrol.devices.<name>.thinkpad_fan_control`
 
-Whether to enable ThinkPad fan control for this device.
+Whether the daemon may drive a ThinkPad's fan.
 
 Type: `null or boolean`. Default: `null`.
 
 ### `programs.coolercontrol.devices.<name>.uid`
 
-Device UID.
+The uid of the device, from `coolerctl devices list`.
 
 Type: `string`.
 
 ### `programs.coolercontrol.extraCommands`
 
-Additional shell commands to run after applying configuration.
+Shell commands to run after the state is applied.
 
 Type: `list of string`. Default: `[ ]`.
 
 ### `programs.coolercontrol.functions`
 
-Function definitions to apply. Keys are arbitrary names, UIDs come from the daemon.
+Functions to create or change. The attribute names are free. A field of upstream's API that has no option here can be set beside the others.
 
-Type: `lazy attribute set of (submodule)`. Default: `{ }`.
+Type: `attribute set of (open submodule of (JSON value))`. Default: `{ }`.
 
 ### `programs.coolercontrol.functions.<name>.deviance`
 
-Temperature deviance threshold for triggering changes.
+How many degrees the temperature has to move before the duty follows.
 
-Type: `null or floating point number`. Default: `null`.
+Type: `null or signed integer or floating point number`. Default: `null`.
 
 ### `programs.coolercontrol.functions.<name>.duty_maximum`
 
-Maximum duty cycle percentage.
+The largest change of the duty applied at once. 0 makes `duty_minimum` the size of every step.
 
-Type: `signed integer`. Default: `100`.
+Type: `integer between 0 and 100 (both inclusive)`. Default: `100`.
 
 ### `programs.coolercontrol.functions.<name>.duty_minimum`
 
-Minimum duty cycle percentage.
+The smallest change of the duty that is applied, in percent points.
 
-Type: `signed integer`. Default: `2`.
+Type: `integer between 1 and 100 (both inclusive)`. Default: `2`.
 
-### `programs.coolercontrol.functions.<name>.extra`
+### `programs.coolercontrol.functions.<name>.f_type`
 
-Additional function fields passed to the API as-is.
+Identity or Standard. Unset it is Standard when `response_delay`, `deviance` or `only_downward` is set, which only Standard takes.
 
-Type: `attribute set`. Default: `{ }`.
+Type: `null or string`. Default: `null`.
 
 ### `programs.coolercontrol.functions.<name>.name`
 
-Function display name.
+The name the app shows.
 
 Type: `string`.
 
 ### `programs.coolercontrol.functions.<name>.only_downward`
 
-Only apply deviance check when temperature drops.
+Whether the two above hold on the way down only.
 
 Type: `null or boolean`. Default: `null`.
 
 ### `programs.coolercontrol.functions.<name>.response_delay`
 
-Response delay in seconds before applying changes.
+Seconds before a change is applied.
 
 Type: `null or signed integer`. Default: `null`.
 
-### `programs.coolercontrol.functions.<name>.sample_window`
+### `programs.coolercontrol.functions.<name>.step_size_max_decreasing`
 
-Sample window size for temperature averaging.
+As `duty_maximum`, on the way down.
 
-Type: `null or signed integer`. Default: `null`.
+Type: `integer between 0 and 100 (both inclusive)`. Default: `0`.
+
+### `programs.coolercontrol.functions.<name>.step_size_min_decreasing`
+
+As `duty_minimum`, on the way down. 0 uses the same as on the way up.
+
+Type: `integer between 0 and 100 (both inclusive)`. Default: `0`.
+
+### `programs.coolercontrol.functions.<name>.threshold_hopping`
+
+Whether a duty that stayed unchanged for 30 seconds may pass the thresholds to reach the curve.
+
+Type: `boolean`. Default: `false`.
 
 ### `programs.coolercontrol.functions.<name>.uid`
 
-Function UID (from daemon).
+The identity the daemon knows it by. Any text for a new one, and `coolerctl export-config` shows the ones there are.
 
 Type: `string`.
 
 ### `programs.coolercontrol.modes`
 
-Mode definitions to apply. Keys are arbitrary names, UIDs come from the daemon.
+Modes to create or change. The attribute names are free.
 
-Type: `lazy attribute set of (submodule)`. Default: `{ }`.
+Type: `attribute set of (open submodule of (JSON value))`. Default: `{ }`.
 
 ### `programs.coolercontrol.modes.<name>.device_settings`
 
-Device-to-channel settings mapping. Structure:
-{ "<device_uid>" = { "<channel>" = { profile_uid = "..."; }; }; }
+What the mode sets, by device uid and channel, on top of `devices`. The daemon can only store the settings it is running, so a new or changed mode runs for a moment to be stored.
 
-Type: `attribute set`. Default: `{ }`.
+Type: `attribute set of attribute set of (submodule)`. Default: `{ }`.
 
-### `programs.coolercontrol.modes.<name>.extra`
+### `programs.coolercontrol.modes.<name>.device_settings.<name>.<name>.lcd`
 
-Additional mode fields passed to the API as-is.
+LCD settings, as upstream's API takes them.
 
-Type: `attribute set`. Default: `{ }`.
+Type: `null or JSON value`. Default: `null`.
+
+### `programs.coolercontrol.modes.<name>.device_settings.<name>.<name>.lighting`
+
+Lighting settings, as upstream's API takes them.
+
+Type: `null or JSON value`. Default: `null`.
+
+### `programs.coolercontrol.modes.<name>.device_settings.<name>.<name>.profile_uid`
+
+The profile that drives the channel.
+
+Type: `null or string`. Default: `null`.
+
+### `programs.coolercontrol.modes.<name>.device_settings.<name>.<name>.speed_fixed`
+
+A fixed duty in percent instead of a profile.
+
+Type: `null or signed integer`. Default: `null`.
 
 ### `programs.coolercontrol.modes.<name>.name`
 
-Mode display name.
+The name the app shows.
 
 Type: `string`.
 
 ### `programs.coolercontrol.modes.<name>.uid`
 
-Mode UID (from daemon).
-
-Type: `string`.
-
-### `programs.coolercontrol.plugins`
-
-Plugin configurations. Keys are arbitrary names, IDs come from the daemon.
-
-Type: `lazy attribute set of (submodule)`. Default: `{ }`.
-
-### `programs.coolercontrol.plugins.<name>.config`
-
-Raw plugin configuration (usually text/plain).
+The uid of an existing mode. The daemon picks its own for a new one, so a mode is otherwise found by its name.
 
 Type: `null or string`. Default: `null`.
 
-### `programs.coolercontrol.plugins.<name>.enabled`
-
-Whether the plugin is enabled.
-
-Type: `boolean`. Default: `true`.
-
-### `programs.coolercontrol.plugins.<name>.id`
-
-Plugin ID.
-
-Type: `string`.
-
 ### `programs.coolercontrol.profiles`
 
-Fan curve profiles to apply. Keys are arbitrary names, UIDs come from the daemon.
+Profiles to create or change, as for `functions`.
 
-Type: `lazy attribute set of (submodule)`. Default: `{ }`.
+Type: `attribute set of (open submodule of (JSON value))`. Default: `{ }`.
 
-### `programs.coolercontrol.profiles.<name>.extra`
+### `programs.coolercontrol.profiles.<name>.function_uid`
 
-Additional profile fields passed to the API as-is.
+The function that smooths the profile. `0` is the daemon's own.
 
-Type: `attribute set`. Default: `{ }`.
+Type: `string`. Default: `"0"`.
 
 ### `programs.coolercontrol.profiles.<name>.name`
 
-Profile display name.
+The name the app shows.
 
 Type: `string`.
 
 ### `programs.coolercontrol.profiles.<name>.p_type`
 
-Profile type: Graph, Fixed, or Default.
+Default, Fixed, Graph, Mix or Overlay.
 
 Type: `string`. Default: `"Graph"`.
 
 ### `programs.coolercontrol.profiles.<name>.speed_fixed`
 
-Fixed speed percentage (0-100). Mutually exclusive with speed_profile.
+The duty of a Fixed profile in percent.
 
 Type: `null or signed integer`. Default: `null`.
 
 ### `programs.coolercontrol.profiles.<name>.speed_profile`
 
-Temperature-to-duty curve as list of {temp, duty} pairs.
+The curve of a Graph.
 
 Type: `list of (submodule)`. Default: `[ ]`.
 
 ### `programs.coolercontrol.profiles.<name>.speed_profile.*.duty`
 
-Fan duty percentage (0-100) at this temperature.
+The duty at this temperature in percent.
 
-Type: `signed integer`.
+Type: `integer between 0 and 100 (both inclusive)`.
 
 ### `programs.coolercontrol.profiles.<name>.speed_profile.*.temp`
 
-Temperature point in degrees Celsius.
+A temperature in degrees Celsius.
 
 Type: `signed integer or floating point number`.
 
+### `programs.coolercontrol.profiles.<name>.temp_source`
+
+The temperature a Graph follows. The daemon refuses a Graph without one.
+
+Type: `null or (submodule)`. Default: `null`.
+
+### `programs.coolercontrol.profiles.<name>.temp_source.device_uid`
+
+The device the temperature belongs to.
+
+Type: `string`.
+
+### `programs.coolercontrol.profiles.<name>.temp_source.temp_name`
+
+The daemon's name for the temperature, not its label.
+
+Type: `string`.
+
 ### `programs.coolercontrol.profiles.<name>.uid`
 
-Profile UID (from daemon).
+The identity the daemon knows it by. Any text for a new one, and `coolerctl export-config` shows the ones there are.
 
 Type: `string`.
 
 ### `programs.coolercontrol.settings`
 
-Global daemon settings to patch.
+Settings of the daemon to change. `coolerctl settings show` lists them all.
 
-Type: `null or (submodule)`. Default: `null`.
+Type: `attribute set of (JSON value)`. Default: `{ }`.
 
-### `programs.coolercontrol.settings.allow_unencrypted`
+Example:
 
-Allow unencrypted HTTP connections (not recommended).
+```nix
+{
+  apply_on_boot = true;
+  poll_rate = 1.0;
+  startup_delay = 4;
+}
+```
 
-Type: `null or boolean`. Default: `null`.
+### `programs.coolercontrol.stateFile`
 
-### `programs.coolercontrol.settings.apply_on_boot`
+The declared state as the file `coolerctl apply` takes.
 
-Apply device settings on daemon startup.
-
-Type: `null or boolean`. Default: `null`.
-
-### `programs.coolercontrol.settings.compress`
-
-Enable compression for API responses.
-
-Type: `null or boolean`. Default: `null`.
-
-### `programs.coolercontrol.settings.drivetemp_suspend`
-
-Suspend drivetemp monitoring during system sleep.
-
-Type: `null or boolean`. Default: `null`.
-
-### `programs.coolercontrol.settings.handle_dynamic_temps`
-
-Handle dynamically appearing temperature sources.
-
-Type: `null or boolean`. Default: `null`.
-
-### `programs.coolercontrol.settings.hide_duplicate_devices`
-
-Hide duplicate device entries in the UI.
-
-Type: `null or boolean`. Default: `null`.
-
-### `programs.coolercontrol.settings.liquidctl_integration`
-
-Enable liquidctl integration for AIO/pump devices.
-
-Type: `null or boolean`. Default: `null`.
-
-### `programs.coolercontrol.settings.no_init`
-
-Skip device initialization on daemon startup.
-
-Type: `null or boolean`. Default: `null`.
-
-### `programs.coolercontrol.settings.poll_rate`
-
-Sensor polling rate in seconds.
-
-Type: `null or floating point number`. Default: `null`.
-
-### `programs.coolercontrol.settings.startup_delay`
-
-Delay in seconds before applying settings after daemon start.
-
-Type: `null or signed integer`. Default: `null`.
-
-### `programs.coolercontrol.settings.thinkpad_full_speed`
-
-Enable ThinkPad full-speed fan mode.
-
-Type: `null or boolean`. Default: `null`.
+Type: `absolute path`. Read only.
 
 ### `programs.coolercontrol.url`
 
-CoolerControl daemon URL.
+The address of the daemon.
 
 Type: `string`. Default: `"https://localhost:11987"`.
 

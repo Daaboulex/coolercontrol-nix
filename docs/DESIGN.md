@@ -74,7 +74,23 @@ a change to the option reaches only a machine that has none.
 The daemon runs as a NixOS system service. The Home Manager module configures
 the user-facing state that the web UI would normally manage, so it applies
 that state through the daemon's REST API at login instead of writing the
-daemon's files. The detail is in [HOME-MANAGER.md](HOME-MANAGER.md).
+daemon's files.
+
+The module only writes the declared state to a file. `coolerctl apply` holds
+everything about the API, so one program and its tests change when upstream
+does. The detail is in [HOME-MANAGER.md](HOME-MANAGER.md).
+
+## Held to upstream
+
+Upstream changes its API between releases, and the daemon ignores a field it
+does not know. Two checks notice, on the update that brings the change:
+
+- `coolerctl-matches-the-api-document` runs every command against the OpenAPI
+  document in upstream's source: the route, the method, the credentials it
+  takes and each field of the body.
+- `declared-state-reaches-the-fan` starts the packaged daemon with a made-up
+  fan controller, applies [`tests/declared.nix`](../tests/declared.nix) and
+  reads the PWM value the daemon writes.
 
 ## Build settings
 

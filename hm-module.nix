@@ -1,9 +1,3 @@
-# Home Manager module for declarative CoolerControl configuration.
-#
-# Applies profiles, functions, modes, alerts, and settings to the
-# coolercontrold daemon via its REST API on login. The daemon itself
-# runs as a NixOS system service — this module configures the user-
-# facing state that the web UI would normally manage.
 {
   config,
   lib,
@@ -11,792 +5,423 @@
   ...
 }:
 let
+  inherit (lib) mkOption types;
   cfg = config.programs.coolercontrol;
+  json = pkgs.formats.json { };
 
-  profileSubmodule = lib.types.submodule {
+  object =
+    options:
+    types.submodule {
+      freeformType = json.type;
+      options = options // {
+        extra = mkOption {
+          type = types.attrsOf json.type;
+          default = { };
+          visible = false;
+          description = "Fields that go over the ones beside it.";
+        };
+      };
+    };
+
+  unset =
+    type: description:
+    mkOption {
+      type = types.nullOr type;
+      default = null;
+      inherit description;
+    };
+
+  uid = mkOption {
+    type = types.str;
+    description = "The identity the daemon knows it by. Any text for a new one, and `coolerctl export-config` shows the ones there are.";
+  };
+
+  name = mkOption {
+    type = types.str;
+    description = "The name the app shows.";
+  };
+
+  tempSource = types.submodule {
     options = {
-      uid = lib.mkOption {
-        type = lib.types.str;
-        description = "Profile UID (from daemon).";
+      device_uid = mkOption {
+        type = types.str;
+        description = "The device the temperature belongs to.";
       };
-      name = lib.mkOption {
-        type = lib.types.str;
-        description = "Profile display name.";
+      temp_name = mkOption {
+        type = types.str;
+        description = "The daemon's name for the temperature, not its label.";
       };
-      p_type = lib.mkOption {
-        type = lib.types.str;
-        default = "Graph";
-        description = "Profile type: Graph, Fixed, or Default.";
-      };
-      speed_fixed = lib.mkOption {
-        type = lib.types.nullOr lib.types.int;
-        default = null;
-        description = "Fixed speed percentage (0-100). Mutually exclusive with speed_profile.";
-      };
-      speed_profile = lib.mkOption {
-        type = lib.types.listOf (
-          lib.types.submodule {
-            options = {
-              temp = lib.mkOption {
-                type = lib.types.number;
-                description = "Temperature point in degrees Celsius.";
-              };
-              duty = lib.mkOption {
-                type = lib.types.int;
-                description = "Fan duty percentage (0-100) at this temperature.";
-              };
+    };
+  };
+
+  function = object {
+    inherit uid name;
+    f_type = unset types.str "Identity or Standard. Unset it is Standard when `response_delay`, `deviance` or `only_downward` is set, which only Standard takes.";
+    duty_minimum = mkOption {
+      type = types.ints.between 1 100;
+      default = 2;
+      description = "The smallest change of the duty that is applied, in percent points.";
+    };
+    duty_maximum = mkOption {
+      type = types.ints.between 0 100;
+      default = 100;
+      description = "The largest change of the duty applied at once. 0 makes `duty_minimum` the size of every step.";
+    };
+    step_size_min_decreasing = mkOption {
+      type = types.ints.between 0 100;
+      default = 0;
+      description = "As `duty_minimum`, on the way down. 0 uses the same as on the way up.";
+    };
+    step_size_max_decreasing = mkOption {
+      type = types.ints.between 0 100;
+      default = 0;
+      description = "As `duty_maximum`, on the way down.";
+    };
+    threshold_hopping = mkOption {
+      type = types.bool;
+      default = false;
+      description = "Whether a duty that stayed unchanged for 30 seconds may pass the thresholds to reach the curve.";
+    };
+    response_delay = unset types.int "Seconds before a change is applied.";
+    deviance = unset types.number "How many degrees the temperature has to move before the duty follows.";
+    only_downward = unset types.bool "Whether the two above hold on the way down only.";
+  };
+
+  profile = object {
+    inherit uid name;
+    p_type = mkOption {
+      type = types.str;
+      default = "Graph";
+      description = "Default, Fixed, Graph, Mix or Overlay.";
+    };
+    function_uid = mkOption {
+      type = types.str;
+      default = "0";
+      description = "The function that smooths the profile. `0` is the daemon's own.";
+    };
+    speed_fixed = unset types.int "The duty of a Fixed profile in percent.";
+    temp_source = unset tempSource "The temperature a Graph follows. The daemon refuses a Graph without one.";
+    speed_profile = mkOption {
+      type = types.listOf (
+        types.submodule {
+          options = {
+            temp = mkOption {
+              type = types.number;
+              description = "A temperature in degrees Celsius.";
             };
-          }
-        );
-        default = [ ];
-        description = "Temperature-to-duty curve as list of {temp, duty} pairs.";
+            duty = mkOption {
+              type = types.ints.between 0 100;
+              description = "The duty at this temperature in percent.";
+            };
+          };
+        }
+      );
+      default = [ ];
+      description = "The curve of a Graph.";
+    };
+  };
+
+  channel = types.submodule {
+    options = {
+      profile_uid = unset types.str "The profile that drives the channel.";
+      speed_fixed = unset types.int "A fixed duty in percent instead of a profile.";
+      lighting = unset json.type "Lighting settings, as upstream's API takes them.";
+      lcd = unset json.type "LCD settings, as upstream's API takes them.";
+    };
+  };
+
+  mode = object {
+    inherit name;
+    uid = unset types.str "The uid of an existing mode. The daemon picks its own for a new one, so a mode is otherwise found by its name.";
+    device_settings = mkOption {
+      type = types.attrsOf (types.attrsOf channel);
+      default = { };
+      description = "What the mode sets, by device uid and channel, on top of `devices`. The daemon can only store the settings it is running, so a new or changed mode runs for a moment to be stored.";
+    };
+  };
+
+  device = types.submodule {
+    options = {
+      uid = mkOption {
+        type = types.str;
+        description = "The uid of the device, from `coolerctl devices list`.";
       };
-      extra = lib.mkOption {
-        type = lib.types.attrs;
+      is_legacy690 = unset types.bool "Whether an AseTek 690 cooler is the legacy one.";
+      thinkpad_fan_control = unset types.bool "Whether the daemon may drive a ThinkPad's fan.";
+      channels = mkOption {
+        type = types.attrsOf channel;
         default = { };
-        description = "Additional profile fields passed to the API as-is.";
+        description = "What drives each channel of the device.";
       };
     };
   };
 
-  functionSubmodule = lib.types.submodule {
-    options = {
-      uid = lib.mkOption {
-        type = lib.types.str;
-        description = "Function UID (from daemon).";
-      };
-      name = lib.mkOption {
-        type = lib.types.str;
-        description = "Function display name.";
-      };
-      duty_minimum = lib.mkOption {
-        type = lib.types.int;
-        default = 2;
-        description = "Minimum duty cycle percentage.";
-      };
-      duty_maximum = lib.mkOption {
-        type = lib.types.int;
-        default = 100;
-        description = "Maximum duty cycle percentage.";
-      };
-      response_delay = lib.mkOption {
-        type = lib.types.nullOr lib.types.int;
-        default = null;
-        description = "Response delay in seconds before applying changes.";
-      };
-      deviance = lib.mkOption {
-        type = lib.types.nullOr lib.types.float;
-        default = null;
-        description = "Temperature deviance threshold for triggering changes.";
-      };
-      only_downward = lib.mkOption {
-        type = lib.types.nullOr lib.types.bool;
-        default = null;
-        description = "Only apply deviance check when temperature drops.";
-      };
-      sample_window = lib.mkOption {
-        type = lib.types.nullOr lib.types.int;
-        default = null;
-        description = "Sample window size for temperature averaging.";
-      };
-      extra = lib.mkOption {
-        type = lib.types.attrs;
-        default = { };
-        description = "Additional function fields passed to the API as-is.";
-      };
+  customSensor = object {
+    id = mkOption {
+      type = types.str;
+      description = "The name of the sensor, which is also its identity.";
     };
+    cs_type = mkOption {
+      type = types.str;
+      default = "Mix";
+      description = "Mix, File, Offset, TimeAverage or ExponentialMovingAvg.";
+    };
+    mix_function = unset types.str "How a Mix joins its sources: Min, Max, Delta, Avg, WeightedAvg or Sum. Unset it is Max.";
+    sources = unset (types.listOf (
+      types.submodule {
+        freeformType = json.type;
+        options = {
+          temp_source = unset tempSource "The temperature this source reads.";
+          weight = mkOption {
+            type = types.ints.u8;
+            default = 1;
+            description = "The weight of the source in a WeightedAvg.";
+          };
+        };
+      }
+    )) "What the sensor reads.";
   };
 
-  modeSubmodule = lib.types.submodule {
-    options = {
-      uid = lib.mkOption {
-        type = lib.types.str;
-        description = "Mode UID (from daemon).";
-      };
-      name = lib.mkOption {
-        type = lib.types.str;
-        description = "Mode display name.";
-      };
-      device_settings = lib.mkOption {
-        type = lib.types.attrs;
-        default = { };
-        description = ''
-          Device-to-channel settings mapping. Structure:
-          { "<device_uid>" = { "<channel>" = { profile_uid = "..."; }; }; }
-        '';
-      };
-      extra = lib.mkOption {
-        type = lib.types.attrs;
-        default = { };
-        description = "Additional mode fields passed to the API as-is.";
-      };
-    };
-  };
-
-  alertSubmodule = lib.types.submodule {
-    options = {
-      channel = lib.mkOption {
-        type = lib.types.str;
-        description = "Device channel name to monitor.";
-      };
-      threshold_celsius = lib.mkOption {
-        type = lib.types.number;
-        description = "Temperature threshold in degrees Celsius.";
-      };
-      trigger = lib.mkOption {
-        type = lib.types.str;
-        default = "above";
-        description = "Trigger direction: above or below.";
-      };
-      extra = lib.mkOption {
-        type = lib.types.attrs;
-        default = { };
-        description = "Additional alert fields passed to the API as-is.";
-      };
-    };
-  };
-
-  channelSettingsSubmodule = lib.types.submodule {
-    options = {
-      profile_uid = lib.mkOption {
-        type = lib.types.nullOr lib.types.str;
-        default = null;
-        description = "Profile UID to assign to this channel.";
-      };
-      speed_fixed = lib.mkOption {
-        type = lib.types.nullOr lib.types.int;
-        default = null;
-        description = "Fixed speed percentage for manual mode.";
-      };
-      lighting = lib.mkOption {
-        type = lib.types.nullOr lib.types.attrs;
-        default = null;
-        description = "Lighting configuration for this channel.";
-      };
-      lcd = lib.mkOption {
-        type = lib.types.nullOr lib.types.attrs;
-        default = null;
-        description = "LCD configuration for this channel.";
-      };
-    };
-  };
-
-  deviceSettingsSubmodule = lib.types.submodule {
-    options = {
-      uid = lib.mkOption {
-        type = lib.types.str;
-        description = "Device UID.";
-      };
-      is_legacy690 = lib.mkOption {
-        type = lib.types.nullOr lib.types.bool;
-        default = null;
-        description = "Whether to enable AseTek 690 legacy mode.";
-      };
-      thinkpad_fan_control = lib.mkOption {
-        type = lib.types.nullOr lib.types.bool;
-        default = null;
-        description = "Whether to enable ThinkPad fan control for this device.";
-      };
-      channels = lib.mkOption {
-        type = lib.types.lazyAttrsOf channelSettingsSubmodule;
-        default = { };
-        description = "Per-channel settings for this device.";
-      };
-    };
-  };
-
-  pluginSubmodule = lib.types.submodule {
-    options = {
-      id = lib.mkOption {
-        type = lib.types.str;
-        description = "Plugin ID.";
-      };
-      enabled = lib.mkOption {
-        type = lib.types.bool;
-        default = true;
-        description = "Whether the plugin is enabled.";
-      };
-      config = lib.mkOption {
-        type = lib.types.nullOr lib.types.str;
-        default = null;
-        description = "Raw plugin configuration (usually text/plain).";
-      };
-    };
-  };
-
-  customSensorSubmodule = lib.types.submodule {
-    options = {
-      id = lib.mkOption {
-        type = lib.types.str;
-        description = "Custom sensor ID.";
-      };
-      cs_type = lib.mkOption {
-        type = lib.types.str;
-        default = "Mix";
-        description = "Custom sensor type (e.g., Mix, File).";
-      };
-      mix_function = lib.mkOption {
-        type = lib.types.nullOr lib.types.str;
-        default = "Max";
-        description = "Mix function (e.g., Max, Average). Only used if cs_type is Mix.";
-      };
-      sources = lib.mkOption {
-        type = lib.types.listOf (
-          lib.types.submodule {
-            options = {
-              temp_source = lib.mkOption {
-                description = "The temperature sensor this source reads.";
-                type = lib.types.submodule {
-                  options = {
-                    temp_name = lib.mkOption {
-                      type = lib.types.str;
-                      description = "Temperature source name.";
-                    };
-                    device_uid = lib.mkOption {
-                      type = lib.types.str;
-                      description = "Device UID.";
-                    };
-                  };
+  alert = types.submodule (
+    { config, ... }:
+    {
+      freeformType = json.type;
+      options = {
+        inherit name;
+        uid = mkOption {
+          type = types.str;
+          default = config.name;
+          defaultText = lib.literalExpression "name";
+          description = "The identity the daemon knows it by.";
+        };
+        min = mkOption {
+          type = types.number;
+          description = "The alert fires below this value.";
+        };
+        max = mkOption {
+          type = types.number;
+          description = "The alert fires above this value.";
+        };
+        warmup_duration = mkOption {
+          type = types.number;
+          default = 0;
+          description = "Seconds the value has to be out of range before the alert fires.";
+        };
+        channel_sources = mkOption {
+          type = types.listOf (
+            types.submodule {
+              options = {
+                device_uid = mkOption {
+                  type = types.str;
+                  description = "The device to watch.";
+                };
+                channel_name = mkOption {
+                  type = types.str;
+                  description = "The daemon's name for the channel or the temperature, not its label.";
+                };
+                channel_metric = mkOption {
+                  type = types.str;
+                  default = "Temp";
+                  description = "Temp, Duty, Load, RPM or Freq. The same for every source of one alert.";
                 };
               };
-              weight = lib.mkOption {
-                type = lib.types.number;
-                default = 1;
-                description = "Weight of this source.";
-              };
-            };
-          }
-        );
-        default = [ ];
-        description = "List of temperature sources for Mix sensors.";
+            }
+          );
+          description = "What the alert watches.";
+        };
       };
-      extra = lib.mkOption {
-        type = lib.types.attrs;
-        default = { };
-        description = "Additional custom sensor fields passed to the API as-is.";
-      };
-    };
-  };
+    }
+  );
 
-  settingsSubmodule = lib.types.submodule {
-    options = {
-      apply_on_boot = lib.mkOption {
-        type = lib.types.nullOr lib.types.bool;
-        default = null;
-        description = "Apply device settings on daemon startup.";
-      };
-      no_init = lib.mkOption {
-        type = lib.types.nullOr lib.types.bool;
-        default = null;
-        description = "Skip device initialization on daemon startup.";
-      };
-      startup_delay = lib.mkOption {
-        type = lib.types.nullOr lib.types.int;
-        default = null;
-        description = "Delay in seconds before applying settings after daemon start.";
-      };
-      thinkpad_full_speed = lib.mkOption {
-        type = lib.types.nullOr lib.types.bool;
-        default = null;
-        description = "Enable ThinkPad full-speed fan mode.";
-      };
-      handle_dynamic_temps = lib.mkOption {
-        type = lib.types.nullOr lib.types.bool;
-        default = null;
-        description = "Handle dynamically appearing temperature sources.";
-      };
-      liquidctl_integration = lib.mkOption {
-        type = lib.types.nullOr lib.types.bool;
-        default = null;
-        description = "Enable liquidctl integration for AIO/pump devices.";
-      };
-      hide_duplicate_devices = lib.mkOption {
-        type = lib.types.nullOr lib.types.bool;
-        default = null;
-        description = "Hide duplicate device entries in the UI.";
-      };
-      compress = lib.mkOption {
-        type = lib.types.nullOr lib.types.bool;
-        default = null;
-        description = "Enable compression for API responses.";
-      };
-      poll_rate = lib.mkOption {
-        type = lib.types.nullOr lib.types.float;
-        default = null;
-        description = "Sensor polling rate in seconds.";
-      };
-      drivetemp_suspend = lib.mkOption {
-        type = lib.types.nullOr lib.types.bool;
-        default = null;
-        description = "Suspend drivetemp monitoring during system sleep.";
-      };
-      allow_unencrypted = lib.mkOption {
-        type = lib.types.nullOr lib.types.bool;
-        default = null;
-        description = "Allow unencrypted HTTP connections (not recommended).";
-      };
-    };
-  };
+  withoutNulls =
+    value:
+    if lib.isAttrs value then
+      lib.mapAttrs (_: withoutNulls) (lib.filterAttrs (_: field: field != null) value)
+    else if lib.isList value then
+      map withoutNulls value
+    else
+      value;
 
-  # Build JSON payload for a profile
-  mkProfileJson =
-    _name: p:
+  fields = entry: removeAttrs entry [ "extra" ] // entry.extra;
+
+  asFunction =
+    f:
     let
-      base = {
-        inherit (p) uid name p_type;
-        # Required fields with defaults for 4.1.0+
-        function_uid = p.extra.function_uid or "0";
-        member_profile_uids = p.extra.member_profile_uids or [ ];
-      }
-      // p.extra;
-      withFixed = if p.speed_fixed != null then base // { inherit (p) speed_fixed; } else base;
-      withProfile =
-        if p.speed_profile != [ ] then
-          withFixed
-          // {
-            speed_profile = map (pt: [
-              pt.temp
-              pt.duty
-            ]) p.speed_profile;
-          }
-        else
-          withFixed;
-    in
-    builtins.toJSON withProfile;
-
-  # Build JSON payload for a function
-  mkFunctionJson =
-    _name: f:
-    let
-      base = {
-        inherit (f)
-          uid
-          name
-          duty_minimum
-          duty_maximum
-          ;
-        # Required fields with defaults for 4.1.0+
-        f_type = f.extra.f_type or "Identity";
-        step_size_min_decreasing = f.extra.step_size_min_decreasing or 0;
-        step_size_max_decreasing = f.extra.step_size_max_decreasing or 0;
-        threshold_hopping = f.extra.threshold_hopping or false;
-      }
-      // f.extra;
-      addOpt =
-        acc: k: v:
-        if v != null then acc // { "${k}" = v; } else acc;
-      withOpts = lib.foldl' (acc: pair: addOpt acc pair.k pair.v) base [
-        {
-          k = "response_delay";
-          v = f.response_delay;
-        }
-        {
-          k = "deviance";
-          v = f.deviance;
-        }
-        {
-          k = "only_downward";
-          v = f.only_downward;
-        }
-        {
-          k = "sample_window";
-          v = f.sample_window;
-        }
+      standard = lib.any (field: f.${field} != null) [
+        "response_delay"
+        "deviance"
+        "only_downward"
       ];
     in
-    builtins.toJSON withOpts;
+    f
+    // {
+      f_type =
+        if f.f_type != null then
+          f.f_type
+        else if standard then
+          "Standard"
+        else
+          "Identity";
+    };
 
-  # Build JSON payload for a mode
-  mkModeJson =
-    _name: m:
-    builtins.toJSON (
-      {
-        inherit (m) uid name;
-        all_device_settings = m.device_settings;
-      }
-      // m.extra
-    );
+  asProfile =
+    p:
+    p
+    // {
+      speed_profile =
+        if p.speed_profile == [ ] then
+          null
+        else
+          map (point: [
+            point.temp
+            point.duty
+          ]) p.speed_profile;
+    };
 
-  # Build JSON payload for an alert
-  mkAlertJson =
-    a:
-    builtins.toJSON (
-      {
-        inherit (a) channel threshold_celsius trigger;
-      }
-      // a.extra
-    );
-
-  # Build JSON payload for a custom sensor
-  mkCustomSensorJson =
-    _name: s:
-    let
-      base = {
-        inherit (s) id cs_type mix_function;
-        sources = map (src: {
-          inherit (src) weight;
-          temp_source = {
-            inherit (src.temp_source) temp_name device_uid;
-          };
-        }) s.sources;
-      }
-      // s.extra;
-    in
-    builtins.toJSON base;
-
-  # Build settings PATCH payload (only non-null fields)
-  mkSettingsJson =
+  asCustomSensor =
     s:
-    let
-      addOpt =
-        acc: k: v:
-        if v != null then acc // { "${k}" = v; } else acc;
-    in
-    builtins.toJSON (
-      lib.foldl' (acc: pair: addOpt acc pair.k pair.v) { } [
-        {
-          k = "apply_on_boot";
-          v = s.apply_on_boot;
-        }
-        {
-          k = "no_init";
-          v = s.no_init;
-        }
-        {
-          k = "startup_delay";
-          v = s.startup_delay;
-        }
-        {
-          k = "thinkpad_full_speed";
-          v = s.thinkpad_full_speed;
-        }
-        {
-          k = "handle_dynamic_temps";
-          v = s.handle_dynamic_temps;
-        }
-        {
-          k = "liquidctl_integration";
-          v = s.liquidctl_integration;
-        }
-        {
-          k = "hide_duplicate_devices";
-          v = s.hide_duplicate_devices;
-        }
-        {
-          k = "compress";
-          v = s.compress;
-        }
-        {
-          k = "poll_rate";
-          v = s.poll_rate;
-        }
-        {
-          k = "drivetemp_suspend";
-          v = s.drivetemp_suspend;
-        }
-        {
-          k = "allow_unencrypted";
-          v = s.allow_unencrypted;
-        }
-      ]
-    );
+    s
+    // {
+      mix_function = if s.cs_type == "Mix" && s.mix_function == null then "Max" else s.mix_function;
+    };
 
-  curlCmd = "${pkgs.curl}/bin/curl";
-
-  # Build the activation script
-  applyScript = pkgs.writeShellScript "coolercontrol-apply" ''
-    set -euo pipefail
-
-    URL="${cfg.url}"
-    TOKEN=""
-
-    # Load token if available
-    TOKEN_FILE="$HOME/.config/coolerctl/token"
-    if [[ -n "''${COOLERCONTROL_TOKEN:-}" ]]; then
-      TOKEN="$COOLERCONTROL_TOKEN"
-    elif [[ -f "$TOKEN_FILE" ]]; then
-      TOKEN=$(cat "$TOKEN_FILE")
-    fi
-
-    # Write auth header to temp file so token is never in /proc/*/cmdline
-    AUTH_FILE=$(mktemp)
-    trap 'rm -f "$AUTH_FILE"' EXIT
-    if [[ -n "$TOKEN" ]]; then
-      printf -- '-H "Authorization: Bearer %s"\n' "$TOKEN" > "$AUTH_FILE"
-      chmod 600 "$AUTH_FILE"
-    fi
-
-    api() {
-      local method="$1" path="$2"
-      shift 2
-      local response http_code
-      response=$(${curlCmd} -sk -X "$method" \
-        -H "Content-Type: application/json" \
-        --config "$AUTH_FILE" \
-        -w "\n%{http_code}" \
-        "$@" \
-        "''${URL}''${path}")
-      http_code=$(echo "$response" | tail -1)
-      local body
-      body=$(echo "$response" | sed '$d')
-      if [[ "$http_code" -ge 400 ]]; then
-        echo "  ERROR: $method $path → HTTP $http_code" >&2
-        echo "  Response: $body" >&2
-        return 1
-      fi
-    }
-
-    api_raw() {
-      local method="$1" path="$2"
-      local content_type="$3"
-      shift 3
-      local response http_code
-      response=$(${curlCmd} -sk -X "$method" \
-        -H "Content-Type: $content_type" \
-        --config "$AUTH_FILE" \
-        -w "\n%{http_code}" \
-        "$@" \
-        "''${URL}''${path}")
-      http_code=$(echo "$response" | tail -1)
-      local body
-      body=$(echo "$response" | sed '$d')
-      if [[ "$http_code" -ge 400 ]]; then
-        echo "  ERROR: $method $path → HTTP $http_code" >&2
-        echo "  Response: $body" >&2
-        return 1
-      fi
-    }
-
-    # Wait for daemon (up to 30s)
-    echo "Waiting for CoolerControl daemon at $URL..."
-    for i in $(seq 1 30); do
-      if ${curlCmd} -skf -o /dev/null "''${URL}/handshake" 2>/dev/null; then
-        echo "Daemon reachable after ''${i}s."
-        break
-      fi
-      if [[ "$i" -eq 30 ]]; then
-        echo "ERROR: CoolerControl daemon not reachable after 30s." >&2
-        exit 1
-      fi
-      sleep 1
-    done
-
-    # ── Ordering ──
-    # Note: profile/function order endpoints require full objects in 4.1.0+.
-    # Individual profiles/functions are applied via PUT below. Mode ordering
-    # is the only lightweight order endpoint (accepts just UIDs).
-    ${lib.optionalString (cfg.modes != { }) ''
-      echo "Setting mode order"
-      api POST "/modes/order" -d '{"mode_uids": [${
-        lib.concatStringsSep "," (lib.mapAttrsToList (_name: m: "\"${m.uid}\"") cfg.modes)
-      }]}'
-    ''}
-
-    # ── Profiles & Functions ──
-    # 4.1.0: PUT on collection URL (uid in body), not /profiles/{uid}
-    ${lib.concatStringsSep "\n" (
-      lib.mapAttrsToList (name: p: ''
-        echo "Applying profile: ${p.name} (${p.uid})"
-        api PUT "/profiles" -d '${mkProfileJson name p}'
-      '') cfg.profiles
-    )}
-
-    ${lib.concatStringsSep "\n" (
-      lib.mapAttrsToList (name: f: ''
-        echo "Applying function: ${f.name} (${f.uid})"
-        api PUT "/functions" -d '${mkFunctionJson name f}'
-      '') cfg.functions
-    )}
-
-    # ── Devices ──
-    ${lib.concatStringsSep "\n" (
-      lib.mapAttrsToList (_name: d: ''
-        echo "Applying settings for device: ${d.uid}"
-        ${lib.optionalString (d.is_legacy690 != null) ''
-          api PATCH "/devices/${d.uid}/asetek690" -d '{"is_legacy690": ${
-            if d.is_legacy690 then "true" else "false"
-          }}'
-        ''}
-        ${lib.optionalString (d.thinkpad_fan_control != null) ''
-          api PUT "/thinkpad-fan-control" -d '{"enable": ${
-            if d.thinkpad_fan_control then "true" else "false"
-          }}'
-        ''}
-        ${lib.concatStringsSep "\n" (
-          lib.mapAttrsToList (channel: s: ''
-            echo "  Channel ${channel}:"
-            ${lib.optionalString (s.speed_fixed != null) ''
-              echo "    Setting manual duty: ${toString s.speed_fixed}%"
-              api PUT "/devices/${d.uid}/settings/${channel}/manual" -d '{"speed_fixed": ${toString s.speed_fixed}}'
-            ''}
-            ${lib.optionalString (s.profile_uid != null) ''
-              echo "    Assigning profile: ${s.profile_uid}"
-              api PUT "/devices/${d.uid}/settings/${channel}/profile" -d '{"profile_uid": "${s.profile_uid}"}'
-            ''}
-            ${lib.optionalString (s.lighting != null) ''
-              echo "    Setting lighting"
-              api PUT "/devices/${d.uid}/settings/${channel}/lighting" -d '${builtins.toJSON s.lighting}'
-            ''}
-            ${lib.optionalString (s.lcd != null) ''
-              echo "    Setting LCD"
-              api PUT "/devices/${d.uid}/settings/${channel}/lcd" -d '${builtins.toJSON s.lcd}'
-            ''}
-          '') d.channels
-        )}
-      '') cfg.devices
-    )}
-
-    # ── Modes ──
-    ${lib.concatStringsSep "\n" (
-      lib.mapAttrsToList (name: m: ''
-        echo "Applying mode: ${m.name} (${m.uid})"
-        api PUT "/modes" -d '${mkModeJson name m}'
-      '') cfg.modes
-    )}
-
-    ${lib.optionalString (cfg.activeMode != null) ''
-      echo "Activating mode: ${cfg.activeMode}"
-      api PUT "/modes-active/${cfg.activeMode}"
-    ''}
-
-    # ── Custom Sensors ──
-    # Idempotent upsert: the custom-sensor API splits create/update — POST 400s
-    # if the id already exists, PUT 404s if it doesn't. POST to create on a
-    # fresh daemon; on "already exists" fall back to PUT to update in place.
-    # This runs every login, so it must tolerate the sensor already existing.
-    ${lib.concatStringsSep "\n" (
-      lib.mapAttrsToList (name: s: ''
-        echo "Applying custom sensor: ${s.id}"
-        if ! api POST "/custom-sensors" -d '${mkCustomSensorJson name s}' 2>/dev/null; then
-          api PUT "/custom-sensors" -d '${mkCustomSensorJson name s}'
-        fi
-      '') cfg.customSensors
-    )}
-
-    # ── Plugins ──
-    ${lib.concatStringsSep "\n" (
-      lib.mapAttrsToList (_name: p: ''
-        echo "Applying plugin: ${p.id}"
-        ${lib.optionalString (p.config != null) ''
-          api_raw PUT "/plugins/${p.id}/config" "text/plain; charset=utf-8" --data-binary '${p.config}'
-        ''}
-      '') cfg.plugins
-    )}
-
-    # ── Alerts ──
-    ${lib.concatStringsSep "\n" (
-      map (a: ''
-        echo "Creating alert for channel: ${a.channel}"
-        api POST "/alerts" -d '${mkAlertJson a}'
-      '') cfg.alerts
-    )}
-
-    # ── Global Settings ──
-    ${lib.optionalString (cfg.settings != null) (
-      let
-        json = mkSettingsJson cfg.settings;
-      in
-      lib.optionalString (json != "{}") ''
-        echo "Patching global settings"
-        api PATCH "/settings" -d '${json}'
-      ''
-    )}
-
-    ${lib.concatStringsSep "\n" (
-      map (cmd: ''
-        echo "Running extra command: ${cmd}"
-        ${cmd}
-      '') cfg.extraCommands
-    )}
-
-    echo "CoolerControl configuration applied."
-  '';
+  every = convert: entries: map (entry: fields (convert entry)) (lib.attrValues entries);
 in
 {
+  imports = [
+    (lib.mkRemovedOptionModule
+      [
+        "programs"
+        "coolercontrol"
+        "plugins"
+      ]
+      "The daemon takes a plugin's settings with the admin password only, which a login service does not have. Set them in the app or with `coolerctl plugins update-config`."
+    )
+  ];
+
   options.programs.coolercontrol = {
-    enable = lib.mkEnableOption "declarative CoolerControl daemon configuration";
+    enable = lib.mkEnableOption "applying the declared CoolerControl settings to the daemon at login";
 
-    url = lib.mkOption {
-      type = lib.types.str;
+    package = mkOption {
+      type = types.package;
+      default = pkgs.callPackage ./coolerctl/package.nix { };
+      defaultText = lib.literalMD "this flake's `coolerctl`, built with your nixpkgs";
+      description = "The `coolerctl` that applies the state.";
+    };
+
+    url = mkOption {
+      type = types.str;
       default = "https://localhost:11987";
-      description = "CoolerControl daemon URL.";
+      description = "The address of the daemon.";
     };
 
-    profiles = lib.mkOption {
-      type = lib.types.lazyAttrsOf profileSubmodule;
+    functions = mkOption {
+      type = types.attrsOf function;
       default = { };
-      description = "Fan curve profiles to apply. Keys are arbitrary names, UIDs come from the daemon.";
+      description = "Functions to create or change. The attribute names are free. A field of upstream's API that has no option here can be set beside the others.";
     };
 
-    functions = lib.mkOption {
-      type = lib.types.lazyAttrsOf functionSubmodule;
+    profiles = mkOption {
+      type = types.attrsOf profile;
       default = { };
-      description = "Function definitions to apply. Keys are arbitrary names, UIDs come from the daemon.";
+      description = "Profiles to create or change, as for `functions`.";
     };
 
-    modes = lib.mkOption {
-      type = lib.types.lazyAttrsOf modeSubmodule;
+    customSensors = mkOption {
+      type = types.attrsOf customSensor;
       default = { };
-      description = "Mode definitions to apply. Keys are arbitrary names, UIDs come from the daemon.";
+      description = "Custom sensors to create or change, as for `functions`.";
     };
 
-    activeMode = lib.mkOption {
-      type = lib.types.nullOr lib.types.str;
-      default = null;
-      description = "Mode UID to activate on login.";
-    };
-
-    devices = lib.mkOption {
-      type = lib.types.lazyAttrsOf deviceSettingsSubmodule;
+    modes = mkOption {
+      type = types.attrsOf mode;
       default = { };
-      description = "Per-device settings and channel mappings. Keys are arbitrary names, UIDs come from the daemon.";
+      description = "Modes to create or change. The attribute names are free.";
     };
 
-    plugins = lib.mkOption {
-      type = lib.types.lazyAttrsOf pluginSubmodule;
+    activeMode = unset types.str "The mode to activate, by its uid or its name. Without one the settings of `devices` run.";
+
+    devices = mkOption {
+      type = types.attrsOf device;
       default = { };
-      description = "Plugin configurations. Keys are arbitrary names, IDs come from the daemon.";
+      description = "What drives the channels of each device. The attribute names are free.";
     };
 
-    customSensors = lib.mkOption {
-      type = lib.types.lazyAttrsOf customSensorSubmodule;
-      default = { };
-      description = "Custom sensor definitions to create. Keys are arbitrary names, IDs come from the daemon.";
-    };
-
-    alerts = lib.mkOption {
-      type = lib.types.listOf alertSubmodule;
+    alerts = mkOption {
+      type = types.listOf alert;
       default = [ ];
-      description = "Alert definitions to create.";
+      description = "Alerts to create or change. A field of upstream's API that has no option here can be set beside the others.";
     };
 
-    settings = lib.mkOption {
-      type = lib.types.nullOr settingsSubmodule;
-      default = null;
-      description = "Global daemon settings to patch.";
+    settings = mkOption {
+      type = types.attrsOf json.type;
+      default = { };
+      example = {
+        apply_on_boot = true;
+        startup_delay = 4;
+        poll_rate = 1.0;
+      };
+      description = "Settings of the daemon to change. `coolerctl settings show` lists them all.";
     };
 
-    extraCommands = lib.mkOption {
-      type = lib.types.listOf lib.types.str;
+    extraCommands = mkOption {
+      type = types.listOf types.str;
       default = [ ];
-      description = "Additional shell commands to run after applying configuration.";
+      description = "Shell commands to run after the state is applied.";
+    };
+
+    stateFile = mkOption {
+      type = types.path;
+      readOnly = true;
+      description = "The declared state as the file `coolerctl apply` takes.";
     };
   };
 
   config = lib.mkIf cfg.enable {
+    assertions = [
+      {
+        assertion =
+          cfg.activeMode == null
+          || lib.any (
+            mode:
+            lib.elem cfg.activeMode [
+              mode.uid
+              mode.name
+            ]
+          ) (lib.attrValues cfg.modes)
+          || lib.all (device: device.channels == { }) (lib.attrValues cfg.devices);
+        message = "programs.coolercontrol.activeMode names a mode that is not in programs.coolercontrol.modes, and activating it resets every channel that programs.coolercontrol.devices sets. Declare the mode, or leave the channels to it.";
+      }
+    ];
+
+    programs.coolercontrol.stateFile = json.generate "coolercontrol-state.json" (withoutNulls {
+      functions = every asFunction cfg.functions;
+      profiles = every asProfile cfg.profiles;
+      custom_sensors = every asCustomSensor cfg.customSensors;
+      modes = every lib.id cfg.modes;
+      devices = lib.attrValues cfg.devices;
+      active_mode = cfg.activeMode;
+      inherit (cfg) alerts settings;
+    });
+
     systemd.user.services.coolercontrol-apply = {
       Unit = {
-        Description = "Apply declarative CoolerControl configuration";
+        Description = "Apply the declared CoolerControl settings";
         After = [ "graphical-session.target" ];
       };
       Service = {
         Type = "oneshot";
-        ExecStart = applyScript;
+        ExecStart = [
+          "${lib.getExe cfg.package} --base-url ${cfg.url} apply --wait 30 ${cfg.stateFile}"
+        ]
+        ++ lib.optional (cfg.extraCommands != [ ]) (
+          pkgs.writeShellScript "coolercontrol-extra-commands" (
+            lib.concatStringsSep "\n" ([ "set -euo pipefail" ] ++ cfg.extraCommands)
+          )
+        );
         RemainAfterExit = true;
       };
-      Install = {
-        WantedBy = [ "graphical-session.target" ];
-      };
+      Install.WantedBy = [ "graphical-session.target" ];
     };
   };
 }
