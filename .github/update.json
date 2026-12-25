@@ -19,6 +19,10 @@
     "args": null,
     "check": "elf"
   },
+  "alsoInNixpkgs": {
+    "coolercontrold": "Taken within a day of upstream's release, with a command line client and a Home Manager module that declares fan curves.",
+    "coolercontrol-gui": "The desktop app of the same release as the daemon here."
+  },
   "description": "CoolerControl packaged for NixOS - cooling device monitor/control daemon, Qt6 GUI, web UI, NixOS + Home Manager modules",
   "topics": [
     "nix",
