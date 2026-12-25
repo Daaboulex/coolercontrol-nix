@@ -57,6 +57,10 @@ The packages, the overlay, both modules and the checks are wired together in
   `libEGL.so.1`.
 - `module-eval-nixos` and `module-eval-hm` evaluate the two modules with their
   options set.
+- `vm-service` boots a virtual machine with the NixOS module and every option
+  of it set. The daemon has to answer with the setting from `configFile`, run a
+  plugin as the user made for plugins, and keep a setting changed since through
+  a restart. By name: `nix build -L .#vm.service`.
 
 The CLI's own tests run when it is built. `export-config.golden` is what
 `coolerctl export-config` prints for the replies in `replies.json`. It has an

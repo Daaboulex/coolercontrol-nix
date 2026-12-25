@@ -89,6 +89,11 @@
         }:
         let
           src = mkSrc pkgs;
+          everyOption.programs.coolercontrol = {
+            enable = true;
+            plugins.enable = true;
+            configFile = ./tests/config.toml;
+          };
           stateFile =
             settings:
             (inputs.home-manager.lib.homeManagerConfiguration {
@@ -191,11 +196,56 @@
             inherit system;
             overlays = [ self.overlays.default ];
             module = ./module.nix;
-            config.programs.coolercontrol = {
-              enable = true;
-              plugins.enable = true;
-              configFile = ./tests/config.toml;
-            };
+            config = everyOption;
+          };
+          std.vm.service = {
+            emulate = true;
+            pkgs = pkgs.extend self.overlays.default;
+            nodes.machine.imports = [
+              ./module.nix
+              everyOption
+            ];
+            testScript =
+              let
+                plugin = (pkgs.formats.toml { }).generate "manifest.toml" {
+                  id = "probe";
+                  type = "integration";
+                  executable = pkgs.lib.getExe' pkgs.coreutils "sleep";
+                  args = [ "infinity" ];
+                };
+              in
+              ''
+                import json
+
+
+                def settings():
+                    machine.wait_for_unit("coolercontrold.service")
+                    machine.wait_until_succeeds("coolerctl handshake")
+                    return json.loads(machine.succeed("coolerctl --json settings show"))
+
+
+                with subtest("the daemon starts from the declared config file"):
+                    machine.wait_for_unit("coolercontrold.service")
+                    machine.wait_until_succeeds("coolerctl auth login --password coolAdmin")
+                    first = settings()
+                    assert first["startup_delay"] == 4, first
+
+                with subtest("a plugin runs as the user made for it"):
+                    machine.succeed(
+                        "install -Dm644 ${plugin} /var/lib/coolercontrol/plugins/probe/manifest.toml",
+                        "systemctl restart coolercontrold",
+                    )
+                    machine.wait_for_unit("cc-plugin-probe.service")
+                    owner = machine.succeed("stat -c %U /proc/$(systemctl show -P MainPID cc-plugin-probe)").strip()
+                    assert owner == "cc-plugin-user", owner
+
+                with subtest("a reboot keeps what was changed since"):
+                    settings()
+                    machine.succeed("coolerctl settings update --startup-delay 2")
+                    machine.shutdown()
+                    later = settings()
+                    assert later["startup_delay"] == 2, later
+              '';
           };
           checks.nixpkgs-module-takes-these-packages =
             let
