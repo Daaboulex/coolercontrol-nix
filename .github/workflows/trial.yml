@@ -1,0 +1,11 @@
+name: Trial
+on:
+  push:
+    branches: [trial/arm-image]
+
+permissions:
+  contents: read
+
+jobs:
+  ci:
+    uses: Daaboulex/nix-packaging-standard/.github/workflows/package-ci.yml@trial/least-privilege
