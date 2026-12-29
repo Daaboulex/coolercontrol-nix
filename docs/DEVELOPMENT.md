@@ -58,9 +58,13 @@ The packages, the overlay, both modules and the checks are wired together in
 - `module-eval-nixos` and `module-eval-hm` evaluate the two modules with their
   options set.
 - `vm-service` boots a virtual machine with the NixOS module and every option
-  of it set. The daemon has to answer with the setting from `configFile`, run a
-  plugin as the user made for plugins, and keep a setting changed since through
-  a restart. By name: `nix build -L .#vm.service`.
+  of it set. The daemon has to answer with the setting from `configFile` and
+  keep a setting changed since through a restart. By name:
+  `nix build -L .#vm.service`.
+- `vm-plugin` boots the same machine and has the daemon run a plugin as the
+  user made for plugins. It runs only where the machine has KVM: the daemon
+  gives `systemctl` ten seconds to start a plugin, and an emulated processor
+  does not hold that. By name: `nix build -L .#vm.plugin`.
 
 The CLI's own tests run when it is built. `export-config.golden` is what
 `coolerctl export-config` prints for the replies in `replies.json`. It has an
