@@ -123,6 +123,11 @@
             inherit (self'.packages) coolercontrol-ui-data;
           };
           packages.coolercontrol-gui = pkgs.callPackage ./coolercontrol-gui.nix { inherit version src; };
+          checks.gui-starts-bare = inputs.std.lib.guiStartsBare {
+            inherit pkgs;
+            app = self'.packages.coolercontrol-gui;
+            absent."libwidevinecdm.so" = "Chromium plays copy-protected video with it, and the app plays none";
+          };
           packages.coolerctl = pkgs.callPackage ./coolerctl/package.nix { };
           packages.default = self'.packages.coolercontrold;
 
