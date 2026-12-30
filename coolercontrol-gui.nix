@@ -1,5 +1,6 @@
 {
   cmake,
+  installShellFiles,
   stdenv,
   lib,
   qt6,
@@ -14,6 +15,7 @@ stdenv.mkDerivation {
 
   nativeBuildInputs = [
     cmake
+    installShellFiles
     qt6.wrapQtAppsHook
   ];
 
@@ -23,6 +25,7 @@ stdenv.mkDerivation {
   ];
 
   postInstall = ''
+    installManPage "${src}/packaging/man/coolercontrol.1"
     install -Dm644 "${src}/packaging/metadata/org.coolercontrol.CoolerControl.desktop" -t "$out/share/applications/"
     install -Dm644 "${src}/packaging/metadata/org.coolercontrol.CoolerControl.metainfo.xml" -t "$out/share/metainfo/"
     install -Dm644 "${src}/packaging/metadata/org.coolercontrol.CoolerControl.png" -t "$out/share/icons/hicolor/256x256/apps/"
